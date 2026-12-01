@@ -339,10 +339,10 @@ export const ImportsView: React.FC<ImportsViewProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="font-display text-xl sm:text-2xl font-extrabold text-[#0F172A] dark:text-white">
-            Extratos &amp; Conciliação OFX/CSV/Gmail
+            Importação inteligente
           </h2>
           <p className="text-xs sm:text-sm text-[#64748B] dark:text-slate-400">
-            Auto-categorização por regras, deduplicação por idempotência e leitura direta de extratos no Gmail.
+            Envie seu extrato ou fatura. O SAVIO FINANCE IA identifica a instituição e organiza suas movimentações automaticamente.
           </p>
         </div>
 

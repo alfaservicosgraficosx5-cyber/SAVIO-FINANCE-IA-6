@@ -77,6 +77,7 @@ import {
   ArrowRight,
   Ban,
   Building2,
+  Camera,
   Check,
   CheckCircle2,
   Circle,
@@ -106,6 +107,8 @@ import {
   XCircle,
 } from 'lucide-react';
 import { GmailStatementsTab } from '../GmailStatementsTab';
+import { CameraScanModal } from './CameraScanModal';
+import { BankLogo } from '../BankLogo';
 
 export type ExtractionsSubTab =
   | 'overview'
@@ -227,6 +230,8 @@ export const ExtractionsHubView: React.FC<ExtractionsHubViewProps> = ({
   const [lastFileRef, setLastFileRef] = useState<File | null>(null);
   const [lastParsePreview, setLastParsePreview] = useState<ParseResultPayload | null>(null);
   const [ocrAuthorized, setOcrAuthorized] = useState(false);
+  const [cameraModalOpen, setCameraModalOpen] = useState(false);
+  const [extractionModel, setExtractionModel] = useState<'AUTO' | 'BANK_STATEMENT' | 'CREDIT_CARD' | 'INVESTMENTS' | 'DIGITAL_WALLET' | 'GENERIC'>('AUTO');
   const [sideBySidePreviewUrl, setSideBySidePreviewUrl] = useState<string | null>(null);
   const [showSideBySideInReview, setShowSideBySideInReview] = useState(true);
 
@@ -1530,33 +1535,109 @@ export const ExtractionsHubView: React.FC<ExtractionsHubViewProps> = ({
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <h3 className="font-display text-base font-bold text-[#0F172A] dark:text-white">
-                    Importar extrato ou documento financeiro
+                    IMPORTAÇÃO INTELIGENTE
                   </h3>
                   <p className="text-xs text-[#64748B] dark:text-slate-400">
-                    Processamento local prioritário e identificação automática do banco (Físico/Digital).
+                    Envie seu extrato ou fatura. O SAVIO FINANCE IA identifica a instituição e organiza suas movimentações automaticamente.
                   </p>
                 </div>
                 <ShieldCheck size={20} className="text-[#059669] dark:text-[#10B981] shrink-0" />
               </div>
 
-              <button
-                type="button"
-                disabled={processing}
-                onClick={() => inputRef.current?.click()}
-                className="w-full min-h-36 p-5 border-2 border-dashed border-[#CBD5E1] dark:border-white/20 hover:border-[#059669] rounded-2xl bg-[#F8FAFC] dark:bg-white/5 flex flex-col items-center justify-center gap-2 text-[#0F172A] dark:text-white cursor-pointer transition-colors"
-              >
-                <Upload size={28} />
-                <strong className="text-sm break-all">
-                  {selectedFileMeta
-                    ? selectedFileMeta.name
-                    : 'Selecionar arquivo (OFX, CSV, XLSX, PDF, XML, JSON ou foto)'}
-                </strong>
-                <span className="text-xs text-[#64748B] dark:text-slate-400">
-                  {selectedFileMeta
-                    ? `${(selectedFileMeta.size / 1024).toFixed(1)} KB`
-                    : 'Máximo 15 MB por arquivo'}
+              {/* Model selector (optional) */}
+              <div>
+                <label className="block text-[11px] font-semibold text-[#64748B] dark:text-slate-400 mb-1">
+                  MODELO DE EXTRAÇÃO (Opcional)
+                </label>
+                <select
+                  value={extractionModel}
+                  onChange={(e) => setExtractionModel(e.target.value as any)}
+                  aria-label="Modelo de extração"
+                  className="w-full border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs bg-white dark:bg-slate-800 text-slate-800 dark:text-white min-h-10"
+                >
+                  <option value="AUTO">Automático (Recomendado)</option>
+                  <option value="BANK_STATEMENT">Extrato bancário</option>
+                  <option value="CREDIT_CARD">Fatura de cartão de crédito</option>
+                  <option value="INVESTMENTS">Extrato de investimentos</option>
+                  <option value="DIGITAL_WALLET">Carteiras digitais e instituições de pagamento</option>
+                  <option value="GENERIC">Modelo genérico</option>
+                </select>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+                    Opção 1 — Digitalizar Documento
+                  </span>
+                  <button
+                    type="button"
+                    disabled={processing}
+                    onClick={() => setCameraModalOpen(true)}
+                    className="w-full min-h-28 p-4 border-2 border-emerald-500/50 hover:border-emerald-600 rounded-2xl bg-emerald-50/50 dark:bg-emerald-950/20 flex flex-col items-center justify-center gap-2 text-emerald-900 dark:text-emerald-200 cursor-pointer transition-colors shadow-xs"
+                  >
+                    <Camera size={26} className="text-emerald-600 dark:text-emerald-400" />
+                    <strong className="text-sm">Digitalizar Documento</strong>
+                    <span className="text-[11px] text-emerald-700/80 dark:text-emerald-300/80 text-center">
+                      Câmera (várias páginas)
+                    </span>
+                  </button>
+                </div>
+
+                <div className="space-y-1">
+                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+                    Opção 2 — Enviar Arquivo
+                  </span>
+                  <button
+                    type="button"
+                    disabled={processing}
+                    onClick={() => inputRef.current?.click()}
+                    className="w-full min-h-28 p-4 border-2 border-dashed border-[#CBD5E1] dark:border-white/20 hover:border-[#059669] rounded-2xl bg-[#F8FAFC] dark:bg-white/5 flex flex-col items-center justify-center gap-2 text-[#0F172A] dark:text-white cursor-pointer transition-colors"
+                  >
+                    <Upload size={26} className="text-[#64748B]" />
+                    <strong className="text-sm truncate max-w-full">
+                      {selectedFileMeta ? selectedFileMeta.name : 'Enviar Arquivo'}
+                    </strong>
+                    <span className="text-[11px] text-[#64748B] dark:text-slate-400 text-center">
+                      PDF, JPG, PNG, OFX, CSV, XLSX
+                    </span>
+                  </button>
+                </div>
+
+                <input
+                  ref={inputRef}
+                  type="file"
+                  accept=".ofx,.csv,.xlsx,.xls,.pdf,.xml,.json,.jpg,.jpeg,.png,.webp"
+                  onChange={(e) => void handleSelectFile(e.target.files?.[0])}
+                  className="hidden"
+                />
+              </div>
+
+              {/* Visual Recognized Institutions Preview List */}
+              <div className="space-y-2 pt-2">
+                <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block">
+                  Instituições com Reconhecimento Automático:
                 </span>
-              </button>
+                <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                  {institutions.slice(0, 6).map((inst) => {
+                    const isDetected = activeBatch?.identifiedAccount?.institutionId === inst.id;
+                    return (
+                      <div
+                        key={inst.id}
+                        className={`p-2 rounded-xl border flex flex-col items-center justify-center gap-1 text-center transition-all ${
+                          isDetected
+                            ? 'border-emerald-500 bg-emerald-50/80 dark:bg-emerald-950/40 shadow-xs ring-2 ring-emerald-500/30'
+                            : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-800/50'
+                        }`}
+                      >
+                        <BankLogo bankName={inst.commercialName} bankCode={inst.code} size={26} />
+                        <span className="text-[10px] font-bold text-slate-700 dark:text-slate-200 truncate w-full">
+                          {inst.commercialName}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
 
               {activeBatch && (
                 <div className="p-3 rounded-xl bg-[#F8FAFC] dark:bg-white/5 border border-[#E2E8F0] dark:border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -3786,6 +3867,16 @@ export const ExtractionsHubView: React.FC<ExtractionsHubViewProps> = ({
         open={Boolean(traceLookup)}
         onClose={() => setTraceLookup(null)}
         traceability={traceLookup}
+      />
+
+      {/* Camera Document Scanner Modal */}
+      <CameraScanModal
+        isOpen={cameraModalOpen}
+        onClose={() => setCameraModalOpen(false)}
+        onFinalizeScan={(blobs, fileName) => {
+          const file = new File(blobs, fileName, { type: 'image/jpeg' });
+          void handleSelectFile(file);
+        }}
       />
     </div>
   );
