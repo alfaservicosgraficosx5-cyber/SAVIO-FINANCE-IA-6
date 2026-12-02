@@ -44,6 +44,8 @@ import {
   Filter,
   ShieldAlert,
   Building2,
+  ChevronDown,
+  Pencil,
 } from 'lucide-react';
 
 import type { SyncStatus } from '../services/cloudSyncService';
@@ -54,6 +56,7 @@ import { BankLogo } from './BankLogo';
 import { FinanceChart } from './finance/FinanceChart';
 import { PeriodFilter } from './finance/PeriodFilter';
 import { IncomeSourceCard } from './finance/IncomeSourceCard';
+import { CollapsibleSection } from './ui/CollapsibleSection';
 
 interface DashboardViewProps {
   transactions: Transaction[];
@@ -141,6 +144,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const { hideValues } = usePrivacy();
   const [showFilters, setShowFilters] = useState(false);
   const [filters, setFilters] = useState<FinanceFilters>({});
+  const [expandedRecentIds, setExpandedRecentIds] = useState<Record<string, boolean>>({});
 
   const consolidated = useMemo(
     () =>
@@ -685,21 +689,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       {/* 3. RESUMO DAS CONTAS BANCÁRIAS (CLICÁVEL PARA PAINEL INDIVIDUAL) */}
       {scopedAccounts.length > 0 && (
-        <section className="sf-card p-3.5 sm:p-5 space-y-3 min-w-0">
-          <div className="flex items-center justify-between gap-2 min-w-0">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span className="sf-icon-badge-navy">
-                <Building2 size={16} strokeWidth={1.75} />
-              </span>
-              <div className="min-w-0">
-                <h3 className="font-display text-sm sm:text-base font-bold text-[#0F172A] dark:text-white">
-                  Contas bancárias
-                </h3>
-                <p className="text-[11px] sm:text-xs text-[#64748B] dark:text-slate-300 truncate">
-                  Toque em uma conta para abrir histórico e gráficos
-                </p>
-              </div>
-            </div>
+        <CollapsibleSection
+          storageKey="dash_accounts"
+          title="Contas bancárias"
+          subtitle="Toque em uma conta para abrir histórico e gráficos"
+          icon={<Building2 size={16} strokeWidth={1.75} />}
+          summaryText={`${scopedAccounts.filter((a) => !a.archived).length} contas`}
+          defaultCollapsedOnMobile={false}
+          headerAction={
             <button
               type="button"
               onClick={() => onNavigate('accounts')}
@@ -707,8 +704,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             >
               Gerenciar <ChevronRight size={14} />
             </button>
-          </div>
-
+          }
+        >
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 min-w-0">
             {scopedAccounts.filter((a) => !a.archived).slice(0, 4).map((acc) => (
               <button
@@ -722,7 +719,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     bankName={acc.institutionName}
                     bankCode={acc.bankCode}
                     logoUrl={acc.logoUrl}
-                    size={38}
+                    size={36}
                   />
                   <div className="min-w-0">
                     <div className="font-display text-xs font-bold text-[#0F172A] dark:text-white truncate">
@@ -741,16 +738,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </button>
             ))}
           </div>
-        </section>
+        </CollapsibleSection>
       )}
 
       {/* 4. RECHARTS ANALÍTICOS: FLUXO MENSAL + DESPESAS POR CATEGORIA */}
       <section className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 sm:gap-5 min-w-0">
         <FinanceChart
           title="Fluxo financeiro mensal"
+          mobileTitle="Fluxo mensal"
           subtitle="Receitas unificadas vs Despesas operacionais"
           variant="bar"
           height={215}
+          storageKey="dash_chart_flow"
+          defaultCollapsedOnMobile={true}
           data={consolidated.monthlyFlow as unknown as Array<Record<string, unknown>>}
           xKey="label"
           series={[
@@ -761,8 +761,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
         <FinanceChart
           title="Despesas por categoria"
+          mobileTitle="Categorias"
           subtitle="Toque em uma categoria para filtrar no extrato"
           variant="donut"
+          storageKey="dash_chart_cats"
+          defaultCollapsedOnMobile={true}
           data={consolidated.expensesByCategory.slice(0, 7).map((c) => ({
             name: c.category,
             value: c.totalAmount,
@@ -781,27 +784,25 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       </section>
 
       {/* 5. FONTES DE RECEITA UNIFICADAS */}
-      <section className="sf-card p-3.5 sm:p-5 space-y-3 sm:space-y-4 min-w-0">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="min-w-0">
-            <h3 className="font-display text-sm sm:text-base font-bold text-[#0F172A] dark:text-white">
-              Receitas por origem
-            </h3>
-            <p className="text-[11px] sm:text-xs text-[#64748B] dark:text-slate-300 leading-snug">
-              Integra salários, comissões, MEI, rendimentos e extras sem contagem dupla
-            </p>
-          </div>
+      <CollapsibleSection
+        storageKey="dash_income_sources"
+        title="Receitas por origem"
+        mobileTitle="Origens de renda"
+        subtitle="Integra salários, comissões, MEI, rendimentos e extras sem contagem dupla"
+        summaryText={formatarValor(totalIncome, hideValues)}
+        defaultCollapsedOnMobile={true}
+        headerAction={
           <button
             type="button"
             onClick={() => onNavigate('salary')}
             className="min-h-10 sm:min-h-9 px-2 text-xs font-semibold text-[#059669] dark:text-[#10B981] hover:underline flex items-center gap-0.5 cursor-pointer shrink-0 whitespace-nowrap"
           >
-            Salários & Rendas <ChevronRight size={14} />
+            Salários <ChevronRight size={14} />
           </button>
-        </div>
-
+        }
+      >
         {consolidated.incomeBySource.length === 0 ? (
-          <p className="text-xs text-[#64748B] dark:text-slate-300 py-3">
+          <p className="text-xs text-[#64748B] dark:text-slate-300 py-2">
             Nenhuma receita registrada para os filtros atuais.
           </p>
         ) : (
@@ -809,8 +810,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="lg:col-span-1 min-w-0">
               <FinanceChart
                 title="Distribuição das entradas"
+                mobileTitle="Distribuição"
                 variant="donut"
                 height={200}
+                storageKey="dash_income_donut"
+                defaultCollapsedOnMobile={true}
                 data={consolidated.incomeBySource.map((s) => ({
                   name: s.sourceName,
                   value: s.totalAmount,
@@ -830,7 +834,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               />
             </div>
 
-            <div className="lg:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="lg:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
               {consolidated.incomeBySource.map((item) => (
                 <IncomeSourceCard
                   key={item.originKey}
@@ -842,7 +846,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           </div>
         )}
-      </section>
+      </CollapsibleSection>
 
       {/* 6. Tabbed Transactions & Minimizable Calendar Widget */}
       <FinancialCalendarWidget
@@ -908,99 +912,103 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       {/* 7. CENTRAL DE VENCIMENTOS & CARTÕES */}
       <section className="grid grid-cols-1 lg:grid-cols-3 gap-3.5 sm:gap-5 min-w-0">
-        <div className="lg:col-span-2 sf-card p-3.5 sm:p-5 space-y-3 sm:space-y-4 min-w-0">
-          <div className="flex items-center justify-between gap-2 min-w-0">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span className="sf-icon-badge">
-                <Clock size={16} strokeWidth={1.75} />
-              </span>
-              <h3 className="font-display text-sm sm:text-base font-bold text-[#0F172A] dark:text-white truncate">
-                Próximos vencimentos
-              </h3>
-            </div>
-            <button
-              type="button"
-              onClick={() => onNavigate('boletos')}
-              className="px-3.5 min-h-10 sm:min-h-9 bg-[#059669] hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold transition-colors inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
-            >
-              Boletos <ChevronRight size={14} strokeWidth={2} />
-            </button>
-          </div>
-
-          {pendingBoletos.length === 0 && consolidated.upcomingDues.length === 0 ? (
-            <p className="font-sans text-xs sm:text-sm text-[#64748B] dark:text-slate-300 py-2">
-              Nenhum boleto ou obrigação pendente para o escopo selecionado.
-            </p>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3 min-w-0">
-              {(pendingBoletos.length > 0 ? pendingBoletos.slice(0, 4) : []).map((bol) => {
-                const countdown = calculateCountdown(bol.vencimento, false);
-                return (
-                  <div
-                    key={bol.id}
-                    className="p-3.5 rounded-xl bg-[#F8FAFC] dark:bg-white/5 border border-[#E2E8F0] dark:border-white/10 flex flex-col justify-between gap-2 min-w-0"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-display text-xs font-bold text-[#0F172A] dark:text-white truncate">
-                          {bol.beneficiario}
+        <div className="lg:col-span-2 min-w-0">
+          <CollapsibleSection
+            storageKey="dash_dues"
+            title="Próximos vencimentos"
+            mobileTitle="Vencimentos"
+            icon={<Clock size={16} strokeWidth={1.75} />}
+            summaryText={`${pendingBoletos.length || consolidated.upcomingDues.length} itens`}
+            defaultCollapsedOnMobile={true}
+            headerAction={
+              <button
+                type="button"
+                onClick={() => onNavigate('boletos')}
+                className="px-3 min-h-9 bg-[#059669] hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold transition-colors inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                Boletos <ChevronRight size={13} strokeWidth={2} />
+              </button>
+            }
+          >
+            {pendingBoletos.length === 0 && consolidated.upcomingDues.length === 0 ? (
+              <p className="font-sans text-xs sm:text-sm text-[#64748B] dark:text-slate-300 py-2">
+                Nenhum boleto ou obrigação pendente para o escopo selecionado.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3 min-w-0">
+                {(pendingBoletos.length > 0 ? pendingBoletos.slice(0, 4) : []).map((bol) => {
+                  const countdown = calculateCountdown(bol.vencimento, false);
+                  return (
+                    <div
+                      key={bol.id}
+                      className="p-3 rounded-xl bg-[#F8FAFC] dark:bg-white/5 border border-[#E2E8F0] dark:border-white/10 flex flex-col justify-between gap-2 min-w-0"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-display text-xs font-bold text-[#0F172A] dark:text-white truncate">
+                            {bol.beneficiario}
+                          </span>
+                          <span className="text-[10px] font-bold text-[#64748B] dark:text-slate-300 shrink-0">
+                            {bol.entityId}
+                          </span>
+                        </div>
+                        <div className="font-money text-base font-bold text-[#0F172A] dark:text-white mt-1">
+                          {formatarValor(bol.valorOriginal, hideValues)}
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 pt-1">
+                        <span className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${countdown.badgeColor}`}>
+                          {countdown.shortLabel}
                         </span>
-                        <span className="text-[10px] font-bold text-[#64748B] dark:text-slate-300 shrink-0">
-                          {bol.entityId}
+                        <span className="text-[11px] text-[#64748B] dark:text-slate-300">
+                          {formatDateBR(bol.vencimento)}
                         </span>
                       </div>
-                      <div className="font-money text-base font-bold text-[#0F172A] dark:text-white mt-1">
-                        {formatarValor(bol.valorOriginal, hideValues)}
+                    </div>
+                  );
+                })}
+                {pendingBoletos.length === 0 &&
+                  consolidated.upcomingDues.slice(0, 4).map((due) => (
+                    <button
+                      key={due.id}
+                      type="button"
+                      onClick={() => onNavigate(due.targetTab)}
+                      className="text-left p-3 min-h-[64px] rounded-xl bg-[#F8FAFC] dark:bg-white/5 border border-[#E2E8F0] dark:border-white/10 flex flex-col justify-between gap-1 cursor-pointer hover:border-[#CBD5E1] min-w-0"
+                    >
+                      <div className="font-display text-xs font-bold text-[#0F172A] dark:text-white truncate">
+                        {due.title}
                       </div>
-                    </div>
-                    <div className="flex items-center justify-between gap-2 pt-1">
-                      <span className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${countdown.badgeColor}`}>
-                        {countdown.shortLabel}
-                      </span>
-                      <span className="text-[11px] text-[#64748B] dark:text-slate-300">
-                        {formatDateBR(bol.vencimento)}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })}
-              {pendingBoletos.length === 0 &&
-                consolidated.upcomingDues.slice(0, 4).map((due) => (
-                  <button
-                    key={due.id}
-                    type="button"
-                    onClick={() => onNavigate(due.targetTab)}
-                    className="text-left p-3.5 min-h-[68px] rounded-xl bg-[#F8FAFC] dark:bg-white/5 border border-[#E2E8F0] dark:border-white/10 flex flex-col justify-between gap-1 cursor-pointer hover:border-[#CBD5E1] min-w-0"
-                  >
-                    <div className="font-display text-xs font-bold text-[#0F172A] dark:text-white truncate">
-                      {due.title}
-                    </div>
-                    <div className="text-[11px] text-[#64748B] dark:text-slate-300 truncate">
-                      {due.subtitle} · {formatDateBR(due.date)}
-                    </div>
-                    <div className="font-money text-sm font-bold text-[#DC3545] dark:text-red-300 mt-1">
-                      {formatarValor(due.amount, hideValues)}
-                    </div>
-                  </button>
-                ))}
-            </div>
-          )}
+                      <div className="text-[11px] text-[#64748B] dark:text-slate-300 truncate">
+                        {due.subtitle} · {formatDateBR(due.date)}
+                      </div>
+                      <div className="font-money text-sm font-bold text-[#DC3545] dark:text-red-300 mt-1">
+                        {formatarValor(due.amount, hideValues)}
+                      </div>
+                    </button>
+                  ))}
+              </div>
+            )}
+          </CollapsibleSection>
         </div>
 
         {/* Cards Summary */}
-        <div className="sf-card p-3.5 sm:p-5 space-y-3 min-w-0">
-          <div className="flex items-center justify-between text-xs font-bold text-[#0F172A] dark:text-white">
-            <span className="font-display flex items-center gap-1.5 text-sm truncate">
-              <CreditCardIcon size={16} strokeWidth={1.75} className="text-amber-500 shrink-0" /> Cartões de crédito
-            </span>
+        <CollapsibleSection
+          storageKey="dash_cards"
+          title="Cartões de crédito"
+          mobileTitle="Cartões"
+          icon={<CreditCardIcon size={16} strokeWidth={1.75} className="text-amber-500" />}
+          summaryText={`${scopedCards.length} ativos`}
+          defaultCollapsedOnMobile={false}
+          headerAction={
             <button
               type="button"
               onClick={() => onNavigate('cards')}
-              className="min-h-10 sm:min-h-8 px-1.5 text-[#059669] dark:text-[#10B981] font-semibold hover:underline cursor-pointer whitespace-nowrap shrink-0"
+              className="min-h-9 px-1.5 text-xs text-[#059669] dark:text-[#10B981] font-semibold hover:underline cursor-pointer whitespace-nowrap shrink-0"
             >
               Ver todos
             </button>
-          </div>
+          }
+        >
           {scopedCards.length === 0 ? (
             <p className="text-xs text-[#64748B] dark:text-slate-300">
               Nenhum cartão cadastrado neste escopo.
@@ -1012,7 +1020,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   key={c.id}
                   type="button"
                   onClick={() => (onSelectCard ? onSelectCard(c.id) : onNavigate('cards'))}
-                  className="w-full min-h-[52px] text-left flex justify-between items-center gap-2 text-xs bg-[#F8FAFC] dark:bg-white/5 hover:border-[#CBD5E1] px-3.5 py-2.5 rounded-xl border border-[#E2E8F0] dark:border-white/10 cursor-pointer transition-colors min-w-0"
+                  className="w-full min-h-[50px] text-left flex justify-between items-center gap-2 text-xs bg-[#F8FAFC] dark:bg-white/5 hover:border-[#CBD5E1] px-3 py-2.5 rounded-xl border border-[#E2E8F0] dark:border-white/10 cursor-pointer transition-colors min-w-0"
                 >
                   <div className="min-w-0 flex-1">
                     <div className="text-[#0F172A] dark:text-white truncate font-semibold">
@@ -1029,24 +1037,26 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               ))}
             </div>
           )}
-        </div>
+        </CollapsibleSection>
       </section>
 
       {/* 8. MOVIMENTAÇÕES RECENTES */}
-      <section className="sf-card p-3.5 sm:p-6 min-w-0">
-        <div className="flex items-center justify-between mb-3 sm:mb-4 gap-2">
-          <h3 className="font-display text-sm sm:text-base font-bold text-[#0F172A] dark:text-white">
-            Últimas movimentações
-          </h3>
+      <CollapsibleSection
+        storageKey="dash_recent_transactions"
+        title="Últimas movimentações"
+        mobileTitle="Histórico recente"
+        summaryText={`${sortedRecent.length} itens`}
+        defaultCollapsedOnMobile={false}
+        headerAction={
           <button
             type="button"
             onClick={() => onNavigate(scope === 'CNPJ' ? 'cnpj' : 'cpf')}
-            className="text-xs font-semibold text-[#059669] dark:text-[#10B981] hover:underline flex items-center gap-1 cursor-pointer min-h-10 sm:min-h-9 px-2 whitespace-nowrap shrink-0"
+            className="text-xs font-semibold text-[#059669] dark:text-[#10B981] hover:underline flex items-center gap-1 cursor-pointer min-h-9 px-2 whitespace-nowrap shrink-0"
           >
             Ver todas <ChevronRight size={15} strokeWidth={1.75} />
           </button>
-        </div>
-
+        }
+      >
         {sortedRecent.length === 0 ? (
           <p className="font-sans text-sm text-[#64748B] dark:text-slate-300 py-6 text-center">
             Nenhuma movimentação encontrada para este período e filtro.
@@ -1054,38 +1064,96 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         ) : (
           <>
             <div className="md:hidden sf-grouped-card sf-grouped-divider">
-              {sortedRecent.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => onEditTransaction && onEditTransaction(t)}
-                  className="w-full text-left px-3.5 py-3 flex items-center justify-between gap-3 active:bg-slate-50 dark:active:bg-white/5 transition-colors cursor-pointer"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="text-sm font-semibold text-[#0F172A] dark:text-white truncate">
-                      {t.description}
-                    </div>
-                    <div className="text-xs text-[#64748B] dark:text-slate-300 mt-0.5 truncate">
-                      {t.date.split('-').reverse().join('/')} · {t.category} · {t.entityId}
-                      {t.status === 'PENDING' ? ' · Pendente' : t.status === 'PLANNED' ? ' · Planejado' : ''}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <span
-                      className={`font-money text-sm font-bold ${
-                        t.direction === 'INCOME'
-                          ? 'text-[#059669] dark:text-white'
-                          : 'text-[#DC3545] dark:text-white'
-                      }`}
+              {sortedRecent.map((t) => {
+                const isExpanded = Boolean(expandedRecentIds[t.id]);
+                const statusLabel =
+                  t.status === 'CONFIRMED'
+                    ? 'Confirmado'
+                    : t.status === 'PENDING'
+                      ? 'Pendente'
+                      : 'Planejado';
+                return (
+                  <div key={t.id} className="min-w-0">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedRecentIds((prev) => ({ ...prev, [t.id]: !prev[t.id] }))
+                      }
+                      aria-expanded={isExpanded}
+                      className="w-full min-h-[50px] text-left px-3.5 py-2.5 flex items-center justify-between gap-2.5 active:bg-slate-50 dark:active:bg-white/5 transition-colors cursor-pointer"
                     >
-                      {hideValues
-                        ? formatarValor(fromCents(getTransactionAmountCents(t)), true)
-                        : `${t.direction === 'INCOME' ? '+ ' : '− '}${formatarValor(fromCents(getTransactionAmountCents(t)), false)}`}
-                    </span>
-                    <ChevronRight size={15} strokeWidth={1.75} className="text-[#94A3B8] dark:text-slate-400" />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-semibold text-[#0F172A] dark:text-white truncate">
+                          {t.description}
+                        </div>
+                        <div className="text-[11px] text-[#64748B] dark:text-slate-300 mt-0.5 truncate">
+                          {t.date.split('-').reverse().join('/')} · {t.entityId}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span
+                          className={`font-money text-sm font-bold ${
+                            t.direction === 'INCOME'
+                              ? 'text-[#059669] dark:text-white'
+                              : 'text-[#DC3545] dark:text-white'
+                          }`}
+                        >
+                          {hideValues
+                            ? formatarValor(fromCents(getTransactionAmountCents(t)), true)
+                            : `${t.direction === 'INCOME' ? '+ ' : '− '}${formatarValor(fromCents(getTransactionAmountCents(t)), false)}`}
+                        </span>
+                        <ChevronDown
+                          size={14}
+                          strokeWidth={1.75}
+                          className={`text-[#94A3B8] dark:text-slate-400 transition-transform ${
+                            isExpanded ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </div>
+                    </button>
+
+                    {isExpanded && (
+                      <div className="px-3.5 pb-3 pt-2 bg-[#F8FAFC] dark:bg-white/[0.03] border-t border-[#F1F5F9] dark:border-white/10 text-xs space-y-2">
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <span className="text-[10px] uppercase tracking-wide text-[#64748B] dark:text-slate-400 block">
+                              Categoria
+                            </span>
+                            <span className="font-semibold text-[#0F172A] dark:text-white">
+                              {t.category}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-[10px] uppercase tracking-wide text-[#64748B] dark:text-slate-400 block">
+                              Situação
+                            </span>
+                            <span className="font-semibold text-[#0F172A] dark:text-white">
+                              {statusLabel}
+                            </span>
+                          </div>
+                          <div className="col-span-2">
+                            <span className="text-[10px] uppercase tracking-wide text-[#64748B] dark:text-slate-400 block">
+                              Conta
+                            </span>
+                            <span className="font-medium text-[#0F172A] dark:text-slate-200">
+                              {t.account} ({t.entityId})
+                            </span>
+                          </div>
+                        </div>
+                        {onEditTransaction && (
+                          <button
+                            type="button"
+                            onClick={() => onEditTransaction(t)}
+                            className="w-full min-h-[40px] px-3 rounded-xl border border-[#CBD5E1] dark:border-white/15 bg-white dark:bg-[#0B1252] text-xs font-semibold text-[#0F172A] dark:text-white flex items-center justify-center gap-1.5 cursor-pointer"
+                          >
+                            <Pencil size={13} /> Editar lançamento
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
-                </button>
-              ))}
+                );
+              })}
             </div>
 
             <div className="hidden md:block overflow-x-auto">
@@ -1136,7 +1204,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           </>
         )}
-      </section>
+      </CollapsibleSection>
     </div>
   );
 };

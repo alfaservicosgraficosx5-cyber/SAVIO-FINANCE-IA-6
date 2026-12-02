@@ -430,7 +430,7 @@ service cloud.firestore {
       allow delete: if isVerifiedOwner(uid) && isValidId(uid);
 
       match /accounts/{accountId} {
-        allow get: if isOwner(uid) && isValidId(accountId) && (resource == null || resource.data.ownerUid == request.auth.uid);
+        allow get: if isOwner(uid) && isValidId(accountId) && (resource == null || !('ownerUid' in resource.data) || resource.data.ownerUid == request.auth.uid);
         allow list: if isOwner(uid) && resource.data.ownerUid == request.auth.uid;
         allow create: if isVerifiedOwner(uid) && isValidId(accountId)
           && isValidAccount(request.resource.data, uid, accountId);
@@ -441,7 +441,7 @@ service cloud.firestore {
       }
 
       match /transactions/{txId} {
-        allow get: if isOwner(uid) && isValidId(txId) && (resource == null || resource.data.ownerUid == request.auth.uid);
+        allow get: if isOwner(uid) && isValidId(txId) && (resource == null || !('ownerUid' in resource.data) || resource.data.ownerUid == request.auth.uid);
         allow list: if isOwner(uid) && resource.data.ownerUid == request.auth.uid;
         allow create: if isVerifiedOwner(uid) && isValidId(txId)
           && isValidTransaction(request.resource.data, uid, txId);
@@ -452,7 +452,7 @@ service cloud.firestore {
       }
 
       match /creditCards/{cardId} {
-        allow get: if isOwner(uid) && isValidId(cardId) && (resource == null || resource.data.ownerUid == request.auth.uid);
+        allow get: if isOwner(uid) && isValidId(cardId) && (resource == null || !('ownerUid' in resource.data) || resource.data.ownerUid == request.auth.uid);
         allow list: if isOwner(uid) && resource.data.ownerUid == request.auth.uid;
         allow create: if isVerifiedOwner(uid) && isValidId(cardId)
           && isValidCreditCard(request.resource.data, uid, cardId);
@@ -463,7 +463,7 @@ service cloud.firestore {
       }
 
       match /boletos/{boletoId} {
-        allow get: if isOwner(uid) && isValidId(boletoId) && (resource == null || resource.data.ownerUid == request.auth.uid);
+        allow get: if isOwner(uid) && isValidId(boletoId) && (resource == null || !('ownerUid' in resource.data) || resource.data.ownerUid == request.auth.uid);
         allow list: if isOwner(uid) && resource.data.ownerUid == request.auth.uid;
         allow create: if isVerifiedOwner(uid) && isValidId(boletoId)
           && isValidBoleto(request.resource.data, uid, boletoId);
@@ -474,7 +474,7 @@ service cloud.firestore {
       }
 
       match /debts/{debtId} {
-        allow get: if isOwner(uid) && isValidId(debtId) && (resource == null || resource.data.ownerUid == request.auth.uid);
+        allow get: if isOwner(uid) && isValidId(debtId) && (resource == null || !('ownerUid' in resource.data) || resource.data.ownerUid == request.auth.uid);
         allow list: if isOwner(uid) && resource.data.ownerUid == request.auth.uid;
         allow create: if isVerifiedOwner(uid) && isValidId(debtId)
           && isValidDebt(request.resource.data, uid, debtId);
@@ -485,7 +485,7 @@ service cloud.firestore {
       }
 
       match /assets/{assetId} {
-        allow get: if isOwner(uid) && isValidId(assetId) && (resource == null || resource.data.ownerUid == request.auth.uid);
+        allow get: if isOwner(uid) && isValidId(assetId) && (resource == null || !('ownerUid' in resource.data) || resource.data.ownerUid == request.auth.uid);
         allow list: if isOwner(uid) && resource.data.ownerUid == request.auth.uid;
         allow create: if isVerifiedOwner(uid) && isValidId(assetId)
           && isValidAsset(request.resource.data, uid, assetId);
@@ -496,7 +496,7 @@ service cloud.firestore {
       }
 
       match /documents/{docId} {
-        allow get: if isOwner(uid) && isValidId(docId) && (resource == null || resource.data.ownerUid == request.auth.uid);
+        allow get: if isOwner(uid) && isValidId(docId) && (resource == null || !('ownerUid' in resource.data) || resource.data.ownerUid == request.auth.uid);
         allow list: if isOwner(uid) && resource.data.ownerUid == request.auth.uid;
         allow create: if isVerifiedOwner(uid) && isValidId(docId)
           && isValidDocumentMeta(request.resource.data, uid, docId);
@@ -507,7 +507,7 @@ service cloud.firestore {
       }
 
       match /salaries/{salaryDocId} {
-        allow get: if isOwner(uid) && isValidId(salaryDocId) && (resource == null || resource.data.ownerUid == request.auth.uid);
+        allow get: if isOwner(uid) && isValidId(salaryDocId) && (resource == null || !('ownerUid' in resource.data) || resource.data.ownerUid == request.auth.uid);
         allow list: if isOwner(uid) && resource.data.ownerUid == request.auth.uid;
         allow create: if isVerifiedOwner(uid) && isValidId(salaryDocId)
           && isValidSalaryDoc(request.resource.data, uid, salaryDocId);
@@ -518,7 +518,7 @@ service cloud.firestore {
       }
 
       match /budgets/{budgetId} {
-        allow get: if isOwner(uid) && isValidId(budgetId) && (resource == null || resource.data.ownerUid == request.auth.uid);
+        allow get: if isOwner(uid) && isValidId(budgetId) && (resource == null || !('ownerUid' in resource.data) || resource.data.ownerUid == request.auth.uid);
         allow list: if isOwner(uid) && resource.data.ownerUid == request.auth.uid;
         allow create: if isVerifiedOwner(uid) && isValidId(budgetId)
           && isValidBudget(request.resource.data, uid, budgetId);
@@ -529,7 +529,7 @@ service cloud.firestore {
       }
 
       match /categoryRules/{ruleId} {
-        allow get: if isOwner(uid) && isValidId(ruleId) && (resource == null || resource.data.ownerUid == request.auth.uid);
+        allow get: if isOwner(uid) && isValidId(ruleId) && (resource == null || !('ownerUid' in resource.data) || resource.data.ownerUid == request.auth.uid);
         allow list: if isOwner(uid) && resource.data.ownerUid == request.auth.uid;
         allow create: if isVerifiedOwner(uid) && isValidId(ruleId)
           && isValidCategoryRule(request.resource.data, uid, ruleId);
@@ -540,7 +540,7 @@ service cloud.firestore {
       }
 
       match /settings/{settingId} {
-        allow get: if isOwner(uid) && isValidId(settingId) && (resource == null || resource.data.ownerUid == request.auth.uid);
+        allow get: if isOwner(uid) && isValidId(settingId) && (resource == null || !('ownerUid' in resource.data) || resource.data.ownerUid == request.auth.uid);
         allow list: if isOwner(uid) && resource.data.ownerUid == request.auth.uid;
         allow create: if isVerifiedOwner(uid) && isValidId(settingId)
           && isValidSettingsDoc(request.resource.data, uid, settingId);
@@ -551,7 +551,7 @@ service cloud.firestore {
       }
 
       match /backups/{backupId} {
-        allow get: if isOwner(uid) && isValidId(backupId) && (resource == null || resource.data.ownerUid == request.auth.uid);
+        allow get: if isOwner(uid) && isValidId(backupId) && (resource == null || !('ownerUid' in resource.data) || resource.data.ownerUid == request.auth.uid);
         allow list: if isOwner(uid) && resource.data.ownerUid == request.auth.uid;
         allow create: if isVerifiedOwner(uid) && isValidId(backupId)
           && isValidBackupDoc(request.resource.data, uid, backupId);

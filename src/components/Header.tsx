@@ -29,6 +29,7 @@ import {
   ChevronRight,
   SlidersHorizontal,
   FileSpreadsheet,
+  Menu,
 } from 'lucide-react';
 import type { SyncStatus } from '../services/cloudSyncService';
 import { usePrivacy } from '../contexts/PrivacyContext';
@@ -53,6 +54,7 @@ interface HeaderProps {
   onOpenCloudSheet?: () => void;
   hideValues?: boolean;
   onToggleHideValues?: () => void;
+  onOpenMobileMenu?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -74,6 +76,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenCloudSheet,
   hideValues: propHideValues,
   onToggleHideValues: propToggleHideValues,
+  onOpenMobileMenu,
 }) => {
   const [notifOpen, setNotifOpen] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
@@ -193,8 +196,19 @@ export const Header: React.FC<HeaderProps> = ({
         className="sticky top-0 z-30 bg-white/95 dark:bg-[#0B1252]/95 backdrop-blur-md border-b border-[#E2E8F0] dark:border-white/10 shadow-[0_1px_3px_rgba(15,23,42,0.04)] px-3 sm:px-4 lg:px-6 xl:px-8 select-none"
       >
         <div className="min-h-[52px] md:min-h-14 py-1.5 flex items-center justify-between gap-1.5 sm:gap-2">
-          {/* Left: Sidebar Toggle (md+) + Logo + Single-line Title */}
+          {/* Left: Mobile Menu / Sidebar Toggle (md+) + Logo + Single-line Title */}
           <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+            {onOpenMobileMenu && (
+              <button
+                type="button"
+                onClick={onOpenMobileMenu}
+                aria-label="Abrir menu de módulos"
+                className="md:hidden min-w-10 min-h-10 grid place-items-center rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 text-[#0F172A] dark:text-white transition-colors cursor-pointer shrink-0 -ml-1"
+              >
+                <Menu size={19} strokeWidth={1.85} />
+              </button>
+            )}
+
             <button
               type="button"
               onClick={toggleSidebar}
@@ -210,7 +224,7 @@ export const Header: React.FC<HeaderProps> = ({
             </button>
 
             <div className="shrink-0">
-              <SavioFinancasLogo size={26} showName={false} />
+              <SavioFinancasLogo size={24} showName={false} />
             </div>
 
             <div className="min-w-0 flex-1">
@@ -223,7 +237,7 @@ export const Header: React.FC<HeaderProps> = ({
                   <span className="hidden md:block font-sans text-[10px] uppercase tracking-wider text-[#64748B] dark:text-[#F5B719] font-semibold truncate">
                     Sávio Finanças
                   </span>
-                  <h2 className="font-display text-sm sm:text-base font-bold text-[#0F172A] dark:text-white truncate">
+                  <h2 className="font-display text-[13px] sm:text-base font-bold text-[#0F172A] dark:text-white truncate">
                     {tabTitles[currentTab] || 'Visão geral'}
                   </h2>
                 </>
@@ -231,14 +245,14 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
           </div>
 
-          {/* Right: Compact Period (mobile), Toolbar (md+), Single Global Eye Toggle, Theme, Bell */}
-          <div className="flex items-center gap-0.5 sm:gap-1.5 shrink-0">
+          {/* Right: Compact Period + Novo (mobile), Toolbar (md+), Single Global Eye Toggle, Bell */}
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             {/* Mobile-only compact period selector inside sticky top bar */}
             <select
               aria-label="Período de referência"
               value={period}
               onChange={(e) => setPeriod(e.target.value)}
-              className="md:hidden sf-compact-select h-8 pl-2.5 pr-1.5 rounded-full border border-[#E2E8F0] dark:border-white/15 bg-[#F8FAFC] dark:bg-[#11185A] text-[11px] font-semibold text-[#0F172A] dark:text-white outline-none focus:border-[#059669] cursor-pointer max-w-[98px] truncate"
+              className="md:hidden sf-compact-select h-9 pl-2 pr-1 rounded-full border border-[#E2E8F0] dark:border-white/15 bg-[#F8FAFC] dark:bg-[#11185A] text-[11px] font-semibold text-[#0F172A] dark:text-white outline-none focus:border-[#059669] cursor-pointer max-w-[82px] truncate"
             >
               {periodOptions.map((opt) => (
                 <option
@@ -250,6 +264,16 @@ export const Header: React.FC<HeaderProps> = ({
                 </option>
               ))}
             </select>
+
+            <button
+              type="button"
+              onClick={onOpenNewTransaction}
+              aria-label="Novo lançamento"
+              title="Novo lançamento"
+              className="md:hidden min-w-10 min-h-10 grid place-items-center rounded-full bg-[#061E3E] dark:bg-[#059669] text-white transition-colors cursor-pointer shrink-0"
+            >
+              <Plus size={17} strokeWidth={2.2} />
+            </button>
 
             {/* Tablet & Desktop toolbar items */}
             <div className="hidden md:flex items-center gap-1 lg:gap-1.5">
@@ -339,25 +363,13 @@ export const Header: React.FC<HeaderProps> = ({
               )}
             </div>
 
-            {onOpenCloudSheet && (
-              <button
-                type="button"
-                onClick={onOpenCloudSheet}
-                aria-label="Planilha Google na Nuvem"
-                title="Planilha Google na Nuvem"
-                className="md:hidden min-w-9 min-h-10 sm:min-w-9 sm:min-h-9 grid place-items-center rounded-full hover:bg-emerald-50 dark:hover:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 transition-colors cursor-pointer shrink-0"
-              >
-                <FileSpreadsheet size={17} strokeWidth={1.75} />
-              </button>
-            )}
-
             {/* Single Global Privacy Control (Mobile, Tablet & Desktop) */}
             <button
               type="button"
               onClick={onToggleHideValues}
               aria-label={hideValues ? 'Mostrar valores monetários' : 'Ocultar valores monetários'}
               title={hideValues ? 'Valores ocultos (Clique para exibir)' : 'Ocultar valores (Modo privacidade)'}
-              className={`min-w-9 min-h-10 sm:min-w-9 sm:min-h-9 grid place-items-center rounded-full transition-colors cursor-pointer shrink-0 ${
+              className={`min-w-10 min-h-10 sm:min-w-9 sm:min-h-9 grid place-items-center rounded-full transition-colors cursor-pointer shrink-0 ${
                 hideValues
                   ? 'bg-amber-50 dark:bg-amber-500/20 text-amber-600 dark:text-amber-300 border border-amber-200 dark:border-amber-400/30'
                   : 'hover:bg-slate-100 dark:hover:bg-white/10 text-[#0F172A] dark:text-white'
@@ -371,7 +383,7 @@ export const Header: React.FC<HeaderProps> = ({
               onClick={onToggleTheme}
               aria-label={theme === 'dark' ? 'Ativar tema claro' : 'Ativar tema escuro'}
               title={theme === 'dark' ? 'Tema claro' : 'Tema escuro'}
-              className="min-w-9 min-h-10 sm:min-w-9 sm:min-h-9 grid place-items-center rounded-full hover:bg-slate-100 dark:hover:bg-white/10 text-[#0F172A] dark:text-white transition-colors cursor-pointer shrink-0"
+              className="hidden md:grid min-w-9 min-h-9 place-items-center rounded-full hover:bg-slate-100 dark:hover:bg-white/10 text-[#0F172A] dark:text-white transition-colors cursor-pointer shrink-0"
             >
               {theme === 'dark' ? (
                 <Sun size={17} strokeWidth={1.75} className="text-[#F5B719]" />

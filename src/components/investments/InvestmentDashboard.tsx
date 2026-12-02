@@ -32,6 +32,7 @@ import { InvestmentComparison } from './InvestmentComparison';
 import InvestmentSimulator, { SimulatorFormState } from './InvestmentSimulator';
 import { InvestmentHistory } from './InvestmentHistory';
 import GraficoComparativo from './GraficoComparativo';
+import { CollapsibleSection } from '../ui/CollapsibleSection';
 import {
   BarChart3,
   Calculator,
@@ -255,12 +256,17 @@ export const InvestmentDashboard: React.FC<InvestmentDashboardProps> = ({
     setSubTab('simulator');
   };
 
-  const navTabs: Array<{ id: InvestmentSubTab; label: string; icon: React.ComponentType<{ size?: number }> }> = [
-    { id: 'overview', label: 'Visão geral', icon: BarChart3 },
-    { id: 'comparator', label: 'Comparador CDI × CDB', icon: Scale },
-    { id: 'simulator', label: 'Simulador', icon: Calculator },
-    { id: 'history', label: 'Histórico de simulações', icon: Clock },
-    { id: 'analysis', label: 'Análise de rentabilidade', icon: TrendingUp },
+  const navTabs: Array<{
+    id: InvestmentSubTab;
+    label: string;
+    mobileLabel: string;
+    icon: React.ComponentType<{ size?: number }>;
+  }> = [
+    { id: 'overview', label: 'Visão geral', mobileLabel: 'Geral', icon: BarChart3 },
+    { id: 'comparator', label: 'Comparador CDI × CDB', mobileLabel: 'Comparador', icon: Scale },
+    { id: 'simulator', label: 'Simulador', mobileLabel: 'Simulador', icon: Calculator },
+    { id: 'history', label: 'Histórico de simulações', mobileLabel: 'Histórico', icon: Clock },
+    { id: 'analysis', label: 'Análise de rentabilidade', mobileLabel: 'Análise', icon: TrendingUp },
   ];
 
   // Equivalência LCI/LCA isenta vs CDB tributado no prazo atual
@@ -268,27 +274,28 @@ export const InvestmentDashboard: React.FC<InvestmentDashboardProps> = ({
   const equivalentExemptPct = Math.round(cdbPercentage * (1 - currentIrRate) * 10) / 10;
 
   return (
-    <div className="space-y-6 animate-fadeIn">
+    <div className="space-y-4 sm:space-y-6 animate-fadeIn">
       {/* Header strip + BCB Status */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4">
         <div>
-          <h2 className="font-display text-xl sm:text-2xl font-bold text-[#0F172A] dark:text-white">
-            Investimentos, Comparador CDI × CDB e Simulador
+          <h2 className="font-display text-lg sm:text-2xl font-bold text-[#0F172A] dark:text-white">
+            <span className="sm:hidden">Investimentos &amp; Simulador</span>
+            <span className="hidden sm:inline">Investimentos, Comparador CDI × CDB e Simulador</span>
           </h2>
-          <p className="text-xs sm:text-sm text-[#64748B] dark:text-slate-400">
-            Dados oficiais do Banco Central (SGS 12) ·{' '}
+          <p className="text-[11px] sm:text-sm text-[#64748B] dark:text-slate-400">
+            Banco Central (SGS 12) ·{' '}
             {cdiFetchedAt
-              ? `Última atualização CDI: ${formatIsoDateTimePtBr(cdiFetchedAt)}`
+              ? `Atualizado: ${formatIsoDateTimePtBr(cdiFetchedAt)}`
               : 'Consultando histórico do CDI...'}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
           {realAnnualCdiPercent !== null && (
-            <div className="font-money px-3 py-2 rounded-xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 font-semibold text-slate-700 dark:text-slate-200">
-              CDI anualizado: <strong className="text-[#059669] dark:text-[#10B981]">{formatPercentBR(realAnnualCdiPercent)}</strong>
+            <div className="font-money px-3 py-1.5 sm:py-2 rounded-xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 font-semibold text-slate-700 dark:text-slate-200">
+              CDI anual: <strong className="text-[#059669] dark:text-[#10B981]">{formatPercentBR(realAnnualCdiPercent)}</strong>
               {latestDailyRatePercent !== null && (
-                <span className="text-[#64748B] ml-2">
+                <span className="hidden sm:inline text-[#64748B] ml-2">
                   ({latestDailyRatePercent.toFixed(6).replace('.', ',')}%/dia)
                 </span>
               )}
@@ -299,10 +306,11 @@ export const InvestmentDashboard: React.FC<InvestmentDashboardProps> = ({
             type="button"
             onClick={() => void loadCdiSeries(true)}
             disabled={loadingCdi}
-            className="min-h-10 px-3.5 rounded-xl bg-[#061E3E] hover:bg-[#0F172A] dark:bg-[#059669] dark:hover:bg-emerald-700 text-white font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors"
+            className="min-h-10 px-3 sm:px-3.5 rounded-xl bg-[#061E3E] hover:bg-[#0F172A] dark:bg-[#059669] dark:hover:bg-emerald-700 text-white font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors"
           >
             <RefreshCw size={14} className={loadingCdi ? 'animate-spin' : ''} />
-            Atualizar CDI
+            <span className="sm:hidden">Atualizar</span>
+            <span className="hidden sm:inline">Atualizar CDI</span>
           </button>
         </div>
       </div>
@@ -314,11 +322,11 @@ export const InvestmentDashboard: React.FC<InvestmentDashboardProps> = ({
         </div>
       )}
 
-      {/* 5 Subsections Navigation */}
+      {/* 5 Subsections Navigation (Horizontal compact scroll on mobile, wrap on desktop) */}
       <div
         role="tablist"
         aria-label="Subseções de Investimentos"
-        className="flex flex-wrap gap-1.5 p-1.5 rounded-xl bg-[#F8FAFC] dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800"
+        className="flex items-center gap-1.5 p-1.5 rounded-xl bg-[#F8FAFC] dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 overflow-x-auto no-scrollbar sm:flex-wrap"
       >
         {navTabs.map((t) => {
           const Icon = t.icon;
@@ -330,14 +338,15 @@ export const InvestmentDashboard: React.FC<InvestmentDashboardProps> = ({
               role="tab"
               aria-selected={active}
               onClick={() => setSubTab(t.id)}
-              className={`min-h-10 px-3.5 rounded-lg text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap ${
+              className={`min-h-10 px-3 sm:px-3.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 sm:gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 active
                   ? 'bg-white dark:bg-slate-800 text-[#0F172A] dark:text-white border border-[#E2E8F0] dark:border-slate-700'
                   : 'text-[#64748B] dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'
               }`}
             >
               <Icon size={15} />
-              <span>{t.label}</span>
+              <span className="sm:hidden">{t.mobileLabel}</span>
+              <span className="hidden sm:inline">{t.label}</span>
             </button>
           );
         })}
@@ -345,7 +354,7 @@ export const InvestmentDashboard: React.FC<InvestmentDashboardProps> = ({
 
       {/* 1. Visão geral */}
       {subTab === 'overview' && (
-        <div className="space-y-6">
+        <div className="space-y-4 sm:space-y-6">
           <InvestmentSummary
             summary={activeSummary}
             assets={assets}
@@ -361,6 +370,8 @@ export const InvestmentDashboard: React.FC<InvestmentDashboardProps> = ({
             data={overviewChartData}
             cdbLabel={`${productType} ${formatPercentBR(cdbPercentage, 1)} CDI`}
             title={`Evolução histórica (${cdiSource})`}
+            mobileTitle="Evolução CDI"
+            storageKey="inv_overview_chart"
             showInvested={monthlyContribution > 0}
             theme={theme}
           />
@@ -417,90 +428,116 @@ export const InvestmentDashboard: React.FC<InvestmentDashboardProps> = ({
 
       {/* 5. Análise de rentabilidade */}
       {subTab === 'analysis' && (
-        <div className="space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="sf-card p-5">
-              <span className="text-xs text-[#64748B] dark:text-slate-400">Taxa CDI anualizada (252 DU)</span>
-              <div className="font-money text-2xl font-extrabold text-[#0F172A] dark:text-white mt-1">
+        <div className="space-y-4 sm:space-y-6">
+          <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 sm:gap-4">
+            <div className="sf-card p-3.5 sm:p-5">
+              <span className="text-[11px] sm:text-xs text-[#64748B] dark:text-slate-400 block truncate">
+                <span className="sm:hidden">CDI anual (252 DU)</span>
+                <span className="hidden sm:inline">Taxa CDI anualizada (252 DU)</span>
+              </span>
+              <div className="font-money text-lg sm:text-2xl font-extrabold text-[#0F172A] dark:text-white mt-1 truncate">
                 {realAnnualCdiPercent !== null ? formatPercentBR(realAnnualCdiPercent) : 'Indisponível'}
               </div>
-              <p className="text-xs text-[#64748B] dark:text-slate-400 mt-1">
-                Base: {cdiRates.length} pregões reais do BCB
+              <p className="text-[11px] sm:text-xs text-[#64748B] dark:text-slate-400 mt-1">
+                {cdiRates.length} pregões BCB
               </p>
             </div>
 
-            <div className="sf-card p-5">
-              <span className="text-xs text-[#64748B] dark:text-slate-400">
-                Equivalência Isenta (LCI / LCA)
+            <div className="sf-card p-3.5 sm:p-5">
+              <span className="text-[11px] sm:text-xs text-[#64748B] dark:text-slate-400 block truncate">
+                <span className="sm:hidden">LCI / LCA equiv.</span>
+                <span className="hidden sm:inline">Equivalência Isenta (LCI / LCA)</span>
               </span>
-              <div className="font-money text-2xl font-extrabold text-[#059669] dark:text-[#10B981] mt-1">
-                {formatPercentBR(equivalentExemptPct, 1)} do CDI
+              <div className="font-money text-lg sm:text-2xl font-extrabold text-[#059669] dark:text-[#10B981] mt-1 truncate">
+                {formatPercentBR(equivalentExemptPct, 1)} CDI
               </div>
-              <p className="text-xs text-[#64748B] dark:text-slate-400 mt-1">
-                Para empatar líquido com CDB {formatPercentBR(cdbPercentage, 1)} CDI (IR{' '}
-                {(currentIrRate * 100).toFixed(1).replace('.', ',')}%)
+              <p className="text-[11px] sm:text-xs text-[#64748B] dark:text-slate-400 mt-1 truncate">
+                vs CDB {formatPercentBR(cdbPercentage, 1)} (IR {(currentIrRate * 100).toFixed(1).replace('.', ',')}%)
               </p>
             </div>
 
-            <div className="sf-card p-5">
-              <span className="text-xs text-[#64748B] dark:text-slate-400">
-                Retorno Líquido Estimado no Período
+            <div className="sf-card p-3.5 sm:p-5 col-span-2 md:col-span-1">
+              <span className="text-[11px] sm:text-xs text-[#64748B] dark:text-slate-400 block truncate">
+                <span className="sm:hidden">Retorno líquido</span>
+                <span className="hidden sm:inline">Retorno Líquido Estimado no Período</span>
               </span>
-              <div className="font-money text-2xl font-extrabold text-blue-700 dark:text-blue-400 mt-1">
+              <div className="font-money text-lg sm:text-2xl font-extrabold text-blue-700 dark:text-blue-400 mt-1 truncate">
                 {formatarValor(activeSummary.netProfit, hideValues)}
               </div>
-              <p className="font-money text-xs text-[#64748B] dark:text-slate-400 mt-1">
+              <p className="font-money text-[11px] sm:text-xs text-[#64748B] dark:text-slate-400 mt-1">
                 Sobre {formatarValor(activeSummary.investedValue, hideValues)} aplicados
               </p>
             </div>
           </div>
 
-          {/* Tabela regressiva de IR e isenções */}
-          <div className="sf-card overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800">
-              <h3 className="font-display text-sm font-bold text-[#0F172A] dark:text-white">
-                Tabela Regressiva de Tributação Aplicada (Estimativa)
-              </h3>
+          {/* Tabela regressiva de IR e isenções (Minimizable + mobile stacked cards) */}
+          <CollapsibleSection
+            storageKey="inv_analysis_ir_table"
+            title="Tabela Regressiva de Tributação Aplicada (Estimativa)"
+            mobileTitle="Tabela regressiva IR"
+            summaryText="4 faixas"
+            defaultCollapsedOnMobile
+          >
+            <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800 text-xs -mx-1">
+              {[
+                { prazo: 'Até 180 dias', ir: '22,5%', isento: 'Isento', iof: '96% a 3% até 29º dia' },
+                { prazo: '181 a 360 dias', ir: '20,0%', isento: 'Isento', iof: 'Isento' },
+                { prazo: '361 a 720 dias', ir: '17,5%', isento: 'Isento', iof: 'Isento' },
+                { prazo: 'Acima de 720 dias', ir: '15,0%', isento: 'Isento', iof: 'Isento' },
+              ].map((row) => (
+                <div key={row.prazo} className="py-2.5 px-1 flex items-center justify-between gap-2">
+                  <div>
+                    <div className="font-bold text-[#0F172A] dark:text-white">{row.prazo}</div>
+                    <div className="text-[11px] text-[#64748B] dark:text-slate-400">
+                      LCI/LCA: <span className="text-[#059669] dark:text-[#10B981] font-semibold">{row.isento}</span> · IOF: {row.iof}
+                    </div>
+                  </div>
+                  <span className="font-money font-extrabold text-[#0F172A] dark:text-white shrink-0">
+                    IR {row.ir}
+                  </span>
+                </div>
+              ))}
             </div>
-            <div className="overflow-x-auto">
+
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-xs text-left">
                 <thead>
                   <tr className="bg-[#F8FAFC] dark:bg-slate-800/60 text-[#64748B] dark:text-slate-400 border-b border-slate-100 dark:border-slate-800">
-                    <th className="py-3 px-5 font-semibold">Prazo do Resgate</th>
-                    <th className="py-3 px-5 font-semibold">Alíquota IR (CDB / Tesouro)</th>
-                    <th className="py-3 px-5 font-semibold">LCI / LCA / Poupança</th>
-                    <th className="py-3 px-5 font-semibold">IOF</th>
+                    <th className="py-3 px-4 font-semibold">Prazo do Resgate</th>
+                    <th className="py-3 px-4 font-semibold">Alíquota IR (CDB / Tesouro)</th>
+                    <th className="py-3 px-4 font-semibold">LCI / LCA / Poupança</th>
+                    <th className="py-3 px-4 font-semibold">IOF</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   <tr>
-                    <td className="py-3 px-5 font-semibold text-[#0F172A] dark:text-white">Até 180 dias</td>
-                    <td className="py-3 px-5 font-money">22,5%</td>
-                    <td className="py-3 px-5 text-[#059669] dark:text-[#10B981] font-semibold">Isento</td>
-                    <td className="py-3 px-5">96% a 3% até o 29º dia; 0% a partir do 30º dia</td>
+                    <td className="py-3 px-4 font-semibold text-[#0F172A] dark:text-white">Até 180 dias</td>
+                    <td className="py-3 px-4 font-money">22,5%</td>
+                    <td className="py-3 px-4 text-[#059669] dark:text-[#10B981] font-semibold">Isento</td>
+                    <td className="py-3 px-4">96% a 3% até o 29º dia; 0% a partir do 30º dia</td>
                   </tr>
                   <tr>
-                    <td className="py-3 px-5 font-semibold text-[#0F172A] dark:text-white">De 181 a 360 dias</td>
-                    <td className="py-3 px-5 font-money">20,0%</td>
-                    <td className="py-3 px-5 text-[#059669] dark:text-[#10B981] font-semibold">Isento</td>
-                    <td className="py-3 px-5">Isento</td>
+                    <td className="py-3 px-4 font-semibold text-[#0F172A] dark:text-white">De 181 a 360 dias</td>
+                    <td className="py-3 px-4 font-money">20,0%</td>
+                    <td className="py-3 px-4 text-[#059669] dark:text-[#10B981] font-semibold">Isento</td>
+                    <td className="py-3 px-4">Isento</td>
                   </tr>
                   <tr>
-                    <td className="py-3 px-5 font-semibold text-[#0F172A] dark:text-white">De 361 a 720 dias</td>
-                    <td className="py-3 px-5 font-money">17,5%</td>
-                    <td className="py-3 px-5 text-[#059669] dark:text-[#10B981] font-semibold">Isento</td>
-                    <td className="py-3 px-5">Isento</td>
+                    <td className="py-3 px-4 font-semibold text-[#0F172A] dark:text-white">De 361 a 720 dias</td>
+                    <td className="py-3 px-4 font-money">17,5%</td>
+                    <td className="py-3 px-4 text-[#059669] dark:text-[#10B981] font-semibold">Isento</td>
+                    <td className="py-3 px-4">Isento</td>
                   </tr>
                   <tr>
-                    <td className="py-3 px-5 font-semibold text-[#0F172A] dark:text-white">Acima de 720 dias</td>
-                    <td className="py-3 px-5 font-money">15,0%</td>
-                    <td className="py-3 px-5 text-[#059669] dark:text-[#10B981] font-semibold">Isento</td>
-                    <td className="py-3 px-5">Isento</td>
+                    <td className="py-3 px-4 font-semibold text-[#0F172A] dark:text-white">Acima de 720 dias</td>
+                    <td className="py-3 px-4 font-money">15,0%</td>
+                    <td className="py-3 px-4 text-[#059669] dark:text-[#10B981] font-semibold">Isento</td>
+                    <td className="py-3 px-4">Isento</td>
                   </tr>
                 </tbody>
               </table>
             </div>
-          </div>
+          </CollapsibleSection>
         </div>
       )}
     </div>

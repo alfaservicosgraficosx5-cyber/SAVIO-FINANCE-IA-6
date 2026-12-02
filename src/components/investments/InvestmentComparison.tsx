@@ -16,6 +16,7 @@ import {
 import { usePrivacy } from '../../contexts/PrivacyContext';
 import { formatarValor } from '../../utils/formatters';
 import GraficoComparativo, { ChartPoint } from './GraficoComparativo';
+import { CollapsibleSection } from '../ui/CollapsibleSection';
 import { AlertCircle, RefreshCw } from 'lucide-react';
 
 interface InvestmentComparisonProps {
@@ -113,29 +114,35 @@ export const InvestmentComparison: React.FC<InvestmentComparisonProps> = ({
     }));
   }, [summary]);
 
+  const activePeriodLabel =
+    PERIOD_OPTIONS.find((opt) => opt.id === periodFilter)?.label || periodFilter;
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       {/* Period filter + controls */}
-      <div className="sf-card p-4 sm:p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h3 className="font-display text-base font-bold text-[#0F172A] dark:text-white">
-              Comparador Histórico Real · CDI × {productType}
-            </h3>
-            <p className="text-xs text-[#64748B] dark:text-slate-400">
-              Calculado dia a dia sobre a série histórica oficial do CDI (Banco Central SGS 12).
-            </p>
-          </div>
+      <CollapsibleSection
+        storageKey="inv_comparison_filters"
+        title={`Comparador Histórico Real · CDI × ${productType}`}
+        mobileTitle="Filtros e parâmetros"
+        summaryText={`${activePeriodLabel} · ${formatPercentBR(safePct, 1)} CDI`}
+        defaultCollapsedOnMobile
+        headerAction={
           <button
             type="button"
             onClick={onRefresh}
             disabled={loading}
-            className="min-h-10 px-3.5 rounded-xl border border-[#E2E8F0] dark:border-slate-700 hover:bg-[#F8FAFC] dark:hover:bg-slate-800 text-xs font-semibold text-[#0F172A] dark:text-slate-200 flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors"
+            className="min-h-9 px-2.5 sm:px-3.5 rounded-xl border border-[#E2E8F0] dark:border-slate-700 hover:bg-[#F8FAFC] dark:hover:bg-slate-800 text-[11px] sm:text-xs font-semibold text-[#0F172A] dark:text-slate-200 flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors shrink-0"
           >
-            <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
-            {loading ? 'Consultando BCB...' : 'Atualizar BCB'}
+            <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
+            <span className="sm:hidden">BCB</span>
+            <span className="hidden sm:inline">{loading ? 'Consultando BCB...' : 'Atualizar BCB'}</span>
           </button>
-        </div>
+        }
+      >
+        <div className="space-y-4">
+          <p className="text-xs text-[#64748B] dark:text-slate-400">
+            Calculado dia a dia sobre a série histórica oficial do CDI (Banco Central SGS 12).
+          </p>
 
         {/* Period chips */}
         <div className="flex flex-wrap gap-1.5">
@@ -261,7 +268,8 @@ export const InvestmentComparison: React.FC<InvestmentComparisonProps> = ({
             </select>
           </div>
         </div>
-      </div>
+        </div>
+      </CollapsibleSection>
 
       {error && (
         <div className="rounded-xl border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/60 p-4 text-xs sm:text-sm text-red-700 dark:text-red-300 flex items-center gap-2.5">
@@ -275,82 +283,109 @@ export const InvestmentComparison: React.FC<InvestmentComparisonProps> = ({
         data={chartData}
         cdbLabel={`${productType} ${formatPercentBR(safePct, 1)} CDI`}
         title={`Evolução real · CDI 100% × ${productType} ${formatPercentBR(safePct, 1)} CDI`}
+        mobileTitle="Gráfico CDI × Produto"
+        storageKey="inv_comparison_chart"
         showInvested={safeContrib > 0}
         theme={theme}
       />
 
       {/* Real benchmark table */}
-      {pureComparison && (
-        <div className="sf-card overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-display text-sm font-bold text-[#0F172A] dark:text-white">
-              Faixas comparativas no período (capital único de {formatarValor(safeInitial, hideValues)})
-            </h3>
-            <span className="font-money text-xs text-[#64748B] dark:text-slate-400">{rates.length} dias úteis BCB</span>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs text-left">
-              <thead>
-                <tr className="bg-[#F8FAFC] dark:bg-slate-800/60 text-[#64748B] dark:text-slate-400 border-b border-slate-100 dark:border-slate-800">
-                  <th className="py-3 px-5 font-semibold">Referência</th>
-                  <th className="py-3 px-5 font-semibold text-right">Saldo Bruto</th>
-                  <th className="py-3 px-5 font-semibold text-right">Rendimento Bruto</th>
-                  <th className="py-3 px-5 font-semibold text-right">Ganho vs CDI 100%</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-money">
-                {[
-                  { label: 'CDI 100%', val: pureComparison.c100.cdi, profit: pureComparison.c100.cdiProfit, diff: 0 },
-                  {
-                    label: 'CDB 110% CDI',
-                    val: pureComparison.c110.cdb,
-                    profit: pureComparison.c110.cdbProfit,
-                    diff: pureComparison.c110.difference,
-                  },
-                  {
-                    label: 'CDB 115% CDI',
-                    val: pureComparison.c115.cdb,
-                    profit: pureComparison.c115.cdbProfit,
-                    diff: pureComparison.c115.difference,
-                  },
-                  {
-                    label: 'CDB 120% CDI',
-                    val: pureComparison.c120.cdb,
-                    profit: pureComparison.c120.cdbProfit,
-                    diff: pureComparison.c120.difference,
-                  },
-                  ...(![100, 110, 115, 120].includes(safePct)
-                    ? [
-                        {
-                          label: `Seu cenário (${formatPercentBR(safePct, 1)} CDI)`,
-                          val: pureComparison.selected.cdb,
-                          profit: pureComparison.selected.cdbProfit,
-                          diff: pureComparison.selected.difference,
-                        },
-                      ]
-                    : []),
-                ].map((row) => (
-                  <tr key={row.label} className="hover:bg-[#F8FAFC] dark:hover:bg-slate-800/40">
-                    <td className="py-3.5 px-5 font-sans font-bold text-[#0F172A] dark:text-white">{row.label}</td>
-                    <td className="py-3.5 px-5 text-right font-bold text-[#0F172A] dark:text-slate-100">
+      {pureComparison && (() => {
+        const benchmarkRows = [
+          { label: 'CDI 100%', val: pureComparison.c100.cdi, profit: pureComparison.c100.cdiProfit, diff: 0 },
+          {
+            label: 'CDB 110% CDI',
+            val: pureComparison.c110.cdb,
+            profit: pureComparison.c110.cdbProfit,
+            diff: pureComparison.c110.difference,
+          },
+          {
+            label: 'CDB 115% CDI',
+            val: pureComparison.c115.cdb,
+            profit: pureComparison.c115.cdbProfit,
+            diff: pureComparison.c115.difference,
+          },
+          {
+            label: 'CDB 120% CDI',
+            val: pureComparison.c120.cdb,
+            profit: pureComparison.c120.cdbProfit,
+            diff: pureComparison.c120.difference,
+          },
+          ...(![100, 110, 115, 120].includes(safePct)
+            ? [
+                {
+                  label: `Seu cenário (${formatPercentBR(safePct, 1)} CDI)`,
+                  val: pureComparison.selected.cdb,
+                  profit: pureComparison.selected.cdbProfit,
+                  diff: pureComparison.selected.difference,
+                },
+              ]
+            : []),
+        ];
+        return (
+          <CollapsibleSection
+            storageKey="inv_comparison_benchmarks"
+            title={`Faixas comparativas no período (capital único de ${formatarValor(safeInitial, hideValues)})`}
+            mobileTitle="Faixas comparativas"
+            summaryText={`${rates.length} DU`}
+            defaultCollapsedOnMobile
+          >
+            <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800 -mx-1">
+              {benchmarkRows.map((row) => (
+                <div key={`m-${row.label}`} className="py-2.5 px-1 flex items-center justify-between gap-2 text-xs">
+                  <div className="min-w-0">
+                    <div className="font-bold text-[#0F172A] dark:text-white truncate">{row.label}</div>
+                    <div className="font-money text-[11px] text-[#059669] dark:text-[#10B981]">
+                      Bruto: {hideValues ? formatarValor(row.profit, true) : `+${formatarValor(row.profit, false)}`}
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0 font-money">
+                    <div className="font-bold text-[#0F172A] dark:text-slate-100">
                       {formatarValor(row.val, hideValues)}
-                    </td>
-                    <td className="py-3.5 px-5 text-right font-semibold text-[#059669] dark:text-[#10B981]">
-                      {hideValues ? formatarValor(row.profit, true) : `+${formatarValor(row.profit, false)}`}
-                    </td>
-                    <td className="py-3.5 px-5 text-right font-bold text-blue-700 dark:text-blue-400">
+                    </div>
+                    <div className="text-[11px] text-blue-700 dark:text-blue-400">
                       {hideValues
                         ? formatarValor(row.diff, true)
                         : `${row.diff >= 0 ? '+' : ''}${formatarValor(row.diff, false)}`}
-                    </td>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead>
+                  <tr className="bg-[#F8FAFC] dark:bg-slate-800/60 text-[#64748B] dark:text-slate-400 border-b border-slate-100 dark:border-slate-800">
+                    <th className="py-3 px-4 font-semibold">Referência</th>
+                    <th className="py-3 px-4 font-semibold text-right">Saldo Bruto</th>
+                    <th className="py-3 px-4 font-semibold text-right">Rendimento Bruto</th>
+                    <th className="py-3 px-4 font-semibold text-right">Ganho vs CDI 100%</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-money">
+                  {benchmarkRows.map((row) => (
+                    <tr key={row.label} className="hover:bg-[#F8FAFC] dark:hover:bg-slate-800/40">
+                      <td className="py-3.5 px-4 font-sans font-bold text-[#0F172A] dark:text-white">{row.label}</td>
+                      <td className="py-3.5 px-4 text-right font-bold text-[#0F172A] dark:text-slate-100">
+                        {formatarValor(row.val, hideValues)}
+                      </td>
+                      <td className="py-3.5 px-4 text-right font-semibold text-[#059669] dark:text-[#10B981]">
+                        {hideValues ? formatarValor(row.profit, true) : `+${formatarValor(row.profit, false)}`}
+                      </td>
+                      <td className="py-3.5 px-4 text-right font-bold text-blue-700 dark:text-blue-400">
+                        {hideValues
+                          ? formatarValor(row.diff, true)
+                          : `${row.diff >= 0 ? '+' : ''}${formatarValor(row.diff, false)}`}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </CollapsibleSection>
+        );
+      })()}
     </div>
   );
 };

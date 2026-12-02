@@ -5,8 +5,10 @@ import { formatarValor } from '../../utils/formatters';
 
 interface FinanceSummaryCardProps {
   title: string;
+  mobileTitle?: string;
   value: number;
   subtitle?: string;
+  mobileSubtitle?: string;
   tone?: 'neutral' | 'income' | 'expense' | 'amber' | 'navy';
   icon?: React.ReactNode;
   onClick?: () => void;
@@ -18,8 +20,10 @@ interface FinanceSummaryCardProps {
 
 export const FinanceSummaryCard: React.FC<FinanceSummaryCardProps> = ({
   title,
+  mobileTitle,
   value,
   subtitle,
+  mobileSubtitle,
   tone = 'neutral',
   icon,
   onClick,
@@ -50,25 +54,41 @@ export const FinanceSummaryCard: React.FC<FinanceSummaryCardProps> = ({
 
   const content = (
     <>
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center justify-between gap-1.5 sm:gap-2">
         <span className="font-sans text-xs font-medium text-[#64748B] dark:text-slate-300 truncate group-hover:text-[#0F172A] dark:group-hover:text-white transition-colors">
-          {title}
+          {mobileTitle ? (
+            <>
+              <span className="hidden sm:inline">{title}</span>
+              <span className="sm:hidden">{mobileTitle}</span>
+            </>
+          ) : (
+            title
+          )}
         </span>
         {icon && (
           <span
             aria-hidden="true"
-            className={`${badgeClass} shrink-0 pointer-events-none transition-transform duration-150 group-hover:scale-105`}
+            className={`${badgeClass} !w-7 !h-7 sm:!w-9 sm:!h-9 shrink-0 pointer-events-none transition-transform duration-150 group-hover:scale-105`}
           >
             {icon}
           </span>
         )}
       </div>
-      <div className={`font-money text-lg sm:text-2xl font-extrabold mt-1 ${valueColorClass}`}>
+      <div className={`font-money text-base sm:text-2xl font-extrabold mt-1 leading-tight ${valueColorClass}`}>
         {formatarValor(value, hideValues)}
       </div>
-      {(subtitle || footerRight || onClick) && (
-        <div className="flex items-center justify-between gap-2 mt-1.5 text-[11px] text-[#64748B] dark:text-slate-300">
-          <span className="truncate">{subtitle}</span>
+      {(subtitle || mobileSubtitle || footerRight || onClick) && (
+        <div className="flex items-center justify-between gap-1.5 sm:gap-2 mt-1 sm:mt-1.5 text-[11px] text-[#64748B] dark:text-slate-300">
+          <span className="truncate">
+            {mobileSubtitle ? (
+              <>
+                <span className="hidden sm:inline">{subtitle}</span>
+                <span className="sm:hidden">{mobileSubtitle}</span>
+              </>
+            ) : (
+              subtitle
+            )}
+          </span>
           {footerRight ||
             (onClick && (
               <span className="inline-flex items-center gap-0.5 font-semibold text-[#059669] dark:text-[#10B981] shrink-0">
@@ -91,7 +111,7 @@ export const FinanceSummaryCard: React.FC<FinanceSummaryCardProps> = ({
         type="button"
         onClick={onClick}
         aria-label={ariaLabel || `Abrir detalhamento de ${title}`}
-        className={`sf-card-interactive group text-left p-4 sm:p-5 flex flex-col justify-between cursor-pointer w-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[#059669] ${
+        className={`sf-card-interactive group text-left p-3 sm:p-5 min-h-[44px] flex flex-col justify-between cursor-pointer w-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[#059669] ${
           active ? 'ring-2 ring-[#059669] border-[#059669]' : ''
         }`}
       >
@@ -101,7 +121,7 @@ export const FinanceSummaryCard: React.FC<FinanceSummaryCardProps> = ({
   }
 
   return (
-    <div className="sf-card p-4 sm:p-5 flex flex-col justify-between">
+    <div className="sf-card p-3 sm:p-5 flex flex-col justify-between">
       {content}
     </div>
   );

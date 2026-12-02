@@ -17,6 +17,7 @@ import {
 import { usePrivacy } from '../../contexts/PrivacyContext';
 import { formatarValor } from '../../utils/formatters';
 import { Sheet } from '../Sheet';
+import { CollapsibleSection } from '../ui/CollapsibleSection';
 import { Copy, Pencil, Trash2, ArrowUpRight, Layers } from 'lucide-react';
 
 interface InvestmentHistoryProps {
@@ -184,24 +185,22 @@ export const InvestmentHistory: React.FC<InvestmentHistoryProps> = ({
 
       {/* Multi-scenario comparison chart */}
       {comparedSimulations.length >= 2 && (
-        <div className="sf-card p-5 space-y-4">
-          <div className="flex items-center gap-3">
-            <span className="sf-icon-badge shrink-0">
-              <Layers size={18} />
-            </span>
-            <h3 className="font-display text-sm font-bold text-[#0F172A] dark:text-white">
-              Comparação Visual entre Cenários ({comparedSimulations.length})
-            </h3>
-          </div>
-
-          <div className="h-[280px] w-full">
+        <CollapsibleSection
+          storageKey="inv_history_chart"
+          title={`Comparação Visual entre Cenários (${comparedSimulations.length})`}
+          mobileTitle="Comparação visual"
+          summaryText={`${comparedSimulations.length} cenários`}
+          icon={<Layers size={16} />}
+          defaultCollapsedOnMobile
+        >
+          <div className="h-[220px] sm:h-[280px] w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={compareChartData} margin={{ top: 8, right: 12, left: 4, bottom: 4 }}>
+              <BarChart data={compareChartData} margin={{ top: 8, right: 8, left: 0, bottom: 4 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke={isDark ? '#334155' : '#e2e8f0'} />
-                <XAxis dataKey="name" tick={{ fill: isDark ? '#94a3b8' : '#64748b', fontSize: 11 }} />
+                <XAxis dataKey="name" tick={{ fill: isDark ? '#94a3b8' : '#64748b', fontSize: 10 }} />
                 <YAxis
-                  width={84}
-                  tick={{ fill: isDark ? '#94a3b8' : '#64748b', fontSize: 11 }}
+                  width={68}
+                  tick={{ fill: isDark ? '#94a3b8' : '#64748b', fontSize: 10 }}
                   tickFormatter={(v: number) =>
                     hideValues
                       ? 'R$ •••'
@@ -221,14 +220,14 @@ export const InvestmentHistory: React.FC<InvestmentHistoryProps> = ({
                     String(name || ''),
                   ]}
                 />
-                <Legend wrapperStyle={{ fontSize: '12px' }} />
+                <Legend wrapperStyle={{ fontSize: '11px' }} />
                 <Bar dataKey="invested" name="Total investido" stackId="a" fill={isDark ? '#38bdf8' : '#061E3E'} />
                 <Bar dataKey="netProfit" name="Rendimento líquido" stackId="a" fill="#059669" />
                 <Bar dataKey="tax" name="Imposto estimado" stackId="a" fill="#F5B719" />
               </BarChart>
             </ResponsiveContainer>
           </div>
-        </div>
+        </CollapsibleSection>
       )}
 
       {/* Rename Sheet */}

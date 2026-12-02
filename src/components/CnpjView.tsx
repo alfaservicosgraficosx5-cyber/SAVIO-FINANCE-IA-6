@@ -9,8 +9,9 @@ import {
   formatCurrencyBRL,
 } from '../utils/financeCalculations';
 import { useIsDesktop } from '../hooks/useMediaQuery';
-import { VirtualCardList, computeWindowedRange } from './VirtualList';
-import { Plus, Pencil, Trash2, Search, RotateCcw, X, Eye } from 'lucide-react';
+import { computeWindowedRange } from './VirtualList';
+import { CollapsibleSection } from './ui/CollapsibleSection';
+import { Plus, Pencil, Trash2, Search, RotateCcw, X, Eye, ChevronDown, SlidersHorizontal, Receipt, TrendingUp } from 'lucide-react';
 import { usePrivacy } from '../contexts/PrivacyContext';
 import { formatarValor } from '../utils/formatters';
 import { BankLogo } from './BankLogo';
@@ -53,6 +54,8 @@ export const CnpjView: React.FC<CnpjViewProps> = ({
   const [search, setSearch] = useState('');
   const deferredSearch = useDeferredValue(search);
   const [showCancelled, setShowCancelled] = useState(false);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [mobileVisibleCount, setMobileVisibleCount] = useState(40);
   const [tableScrollTop, setTableScrollTop] = useState(0);
   const tableContainerRef = useRef<HTMLDivElement>(null);
 
@@ -165,99 +168,112 @@ export const CnpjView: React.FC<CnpjViewProps> = ({
   };
 
   return (
-    <div className="space-y-6 animate-fadeIn">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 mb-1">
-            <span className="px-2 py-0.5 bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-300 rounded-md text-[10px] font-bold">
+    <div className="space-y-4 sm:space-y-6 animate-fadeIn">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 mb-0.5">
+            <span className="text-[10px] font-bold tracking-wider text-blue-700 dark:text-blue-300">
               EMPRESA · MEI
             </span>
-            <h2 className="font-display text-xl sm:text-2xl font-bold text-[#0F172A] dark:text-white">
+            <h2 className="font-display text-lg sm:text-2xl font-bold text-[#0F172A] dark:text-white truncate">
               Empresa · CNPJ
             </h2>
           </div>
           <p className="font-sans text-xs sm:text-sm text-[#64748B] dark:text-slate-400">
-            Competência: <strong className="font-semibold text-[#0F172A] dark:text-slate-200">{period === 'ALL' ? 'Todo período' : period}</strong> · Controle separado das movimentações empresariais (totais confirmados).
+            Competência: <strong className="font-semibold text-[#0F172A] dark:text-slate-200">{period === 'ALL' ? 'Todo período' : period}</strong>
+            <span className="hidden sm:inline"> · Controle separado das movimentações empresariais (totais confirmados).</span>
           </p>
         </div>
         <button
           type="button"
           onClick={onAddTransaction}
-          className="bg-[#061E3E] hover:bg-[#0F172A] dark:bg-[#059669] dark:hover:bg-emerald-700 text-white px-4 min-h-11 rounded-xl text-xs sm:text-sm font-semibold transition-colors flex items-center justify-center gap-2 cursor-pointer"
+          className="bg-[#061E3E] hover:bg-[#0F172A] dark:bg-[#059669] dark:hover:bg-emerald-700 text-white px-4 min-h-11 rounded-xl text-xs sm:text-sm font-semibold transition-colors flex items-center justify-center gap-2 cursor-pointer shrink-0"
         >
           <Plus className="w-4 h-4" />
-          Registrar movimentação CNPJ
+          <span className="sm:hidden">Novo lançamento PJ</span>
+          <span className="hidden sm:inline">Registrar movimentação CNPJ</span>
         </button>
       </div>
 
-      <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 px-4 py-3 rounded-xl text-xs flex items-center gap-3">
+      <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 px-3.5 py-2.5 rounded-xl text-[11px] sm:text-xs flex items-center gap-2">
         <span>
-          <strong>Regra de Separação:</strong> Transferências entre contas próprias não são somadas como faturamento.
+          <strong>Separação PJ:</strong> Transferências entre contas próprias não somam como faturamento.
         </span>
       </div>
 
       {/* KPIs */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="sf-card p-4 sm:p-5">
-          <span className="font-sans text-xs font-medium text-[#64748B] dark:text-slate-400">Receita Confirmada CNPJ</span>
-          <div className="font-money text-lg sm:text-2xl font-bold text-[#059669] dark:text-[#10B981] mt-1.5">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
+        <div className="sf-card p-3 sm:p-5">
+          <span className="font-sans text-[11px] sm:text-xs font-medium text-[#64748B] dark:text-slate-400 block truncate">
+            <span className="sm:hidden">Receita PJ</span>
+            <span className="hidden sm:inline">Receita Confirmada CNPJ</span>
+          </span>
+          <div className="font-money text-base sm:text-2xl font-bold text-[#059669] dark:text-[#10B981] mt-1">
             {formatarValor(totalCnpjIncome, hideValues)}
           </div>
-          <small className="text-[11px] text-[#64748B] mt-1 block">Faturamento realizado</small>
+          <small className="text-[11px] text-[#64748B] mt-0.5 hidden sm:block">Faturamento realizado</small>
         </div>
 
-        <div className="sf-card p-4 sm:p-5">
-          <span className="font-sans text-xs font-medium text-[#64748B] dark:text-slate-400">Despesas Confirmadas PJ</span>
-          <div className="font-money text-lg sm:text-2xl font-bold text-[#DC3545] dark:text-red-400 mt-1.5">
+        <div className="sf-card p-3 sm:p-5">
+          <span className="font-sans text-[11px] sm:text-xs font-medium text-[#64748B] dark:text-slate-400 block truncate">
+            <span className="sm:hidden">Despesas PJ</span>
+            <span className="hidden sm:inline">Despesas Confirmadas PJ</span>
+          </span>
+          <div className="font-money text-base sm:text-2xl font-bold text-[#DC3545] dark:text-red-400 mt-1">
             {formatarValor(totalCnpjExpense, hideValues)}
           </div>
-          <small className="text-[11px] text-[#64748B] mt-1 block">Custos e insumos pagos</small>
+          <small className="text-[11px] text-[#64748B] mt-0.5 hidden sm:block">Custos e insumos pagos</small>
         </div>
 
-        <div className="sf-card p-4 sm:p-5">
-          <span className="font-sans text-xs font-medium text-[#64748B] dark:text-slate-400">Resultado operacional</span>
-          <div className="font-money text-lg sm:text-2xl font-bold text-[#0F172A] dark:text-white mt-1.5">
+        <div className="sf-card p-3 sm:p-5">
+          <span className="font-sans text-[11px] sm:text-xs font-medium text-[#64748B] dark:text-slate-400 block truncate">
+            <span className="sm:hidden">Resultado PJ</span>
+            <span className="hidden sm:inline">Resultado operacional</span>
+          </span>
+          <div className="font-money text-base sm:text-2xl font-bold text-[#0F172A] dark:text-white mt-1">
             {formatarValor(operationalResult, hideValues)}
           </div>
-          <small className="text-[11px] text-[#64748B] mt-1 block font-money">
+          <small className="text-[11px] text-[#64748B] mt-0.5 block font-money truncate">
             {Math.abs(pendingCnpjNet) >= 0.01
-              ? `Previsto adicional: ${formatarValor(pendingCnpjNet, hideValues)}`
-              : 'Receitas menos despesas'}
+              ? `Previsto: ${formatarValor(pendingCnpjNet, hideValues)}`
+              : 'Líquido realizado'}
           </small>
         </div>
 
         <button
           type="button"
           onClick={() => onNavigate('boletos')}
-          className="sf-card-interactive text-left p-4 sm:p-5 cursor-pointer"
+          className="sf-card-interactive text-left p-3 sm:p-5 cursor-pointer"
         >
-          <span className="font-sans text-xs font-medium text-[#64748B] dark:text-slate-400">Obrigações / Boletos PJ</span>
-          <div className="font-money text-lg sm:text-2xl font-bold text-amber-600 dark:text-amber-400 mt-1.5">
+          <span className="font-sans text-[11px] sm:text-xs font-medium text-[#64748B] dark:text-slate-400 block truncate">
+            <span className="sm:hidden">Boletos PJ</span>
+            <span className="hidden sm:inline">Obrigações / Boletos PJ</span>
+          </span>
+          <div className="font-money text-base sm:text-2xl font-bold text-amber-600 dark:text-amber-400 mt-1">
             {formatarValor(totalPendingCnpjBoletos, hideValues)}
           </div>
-          <small className="text-[11px] text-amber-800 dark:text-amber-300 mt-1 block">
+          <small className="text-[11px] text-amber-800 dark:text-amber-300 mt-0.5 block">
             {pendingCnpjBoletos.length} pendente{pendingCnpjBoletos.length !== 1 ? 's' : ''}
           </small>
         </button>
       </div>
 
-      {/* Real revenues & obligations derived from state */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="sf-card p-5 sm:p-6">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="font-display text-sm font-bold text-[#0F172A] dark:text-white">
-              Entradas de serviços e vendas (confirmadas)
-            </h3>
-            <span className="px-2 py-0.5 bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300 rounded text-[10px] font-bold">
-              CNPJ
-            </span>
-          </div>
+      {/* Real revenues & obligations derived from state (collapsible on mobile) */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-6">
+        <CollapsibleSection
+          storageKey="cnpj_revenues_summary"
+          title="Entradas de serviços e vendas (confirmadas)"
+          mobileTitle="Receitas PJ"
+          icon={<TrendingUp size={16} />}
+          summaryText={`${cnpjRevenues.length} item(ns)`}
+          defaultCollapsedOnMobile
+        >
           {cnpjRevenues.length === 0 ? (
-            <p className="text-xs text-[#64748B] py-4">Nenhuma receita confirmada CNPJ registrada neste período.</p>
+            <p className="text-xs text-[#64748B] py-3">Nenhuma receita confirmada CNPJ registrada neste período.</p>
           ) : (
             <ul className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
               {cnpjRevenues.map((r) => (
-                <li key={r.id} className="py-3 flex items-center justify-between gap-2">
+                <li key={r.id} className="py-2.5 flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <p className="font-semibold text-[#0F172A] dark:text-slate-100 truncate">{r.description}</p>
                     <small className="text-[#64748B]">
@@ -271,72 +287,91 @@ export const CnpjView: React.FC<CnpjViewProps> = ({
               ))}
             </ul>
           )}
-        </div>
+        </CollapsibleSection>
 
-        <div className="sf-card p-5 sm:p-6">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="font-display text-sm font-bold text-[#0F172A] dark:text-white">Boletos e guias PJ pendentes</h3>
+        <CollapsibleSection
+          storageKey="cnpj_boletos_summary"
+          title="Boletos e guias PJ pendentes"
+          mobileTitle="Boletos PJ"
+          icon={<Receipt size={16} />}
+          summaryText={`${pendingCnpjBoletos.length} pend.`}
+          defaultCollapsedOnMobile
+          headerAction={
             <button
               type="button"
               onClick={() => onNavigate('boletos')}
-              className="text-xs font-semibold text-[#059669] dark:text-[#10B981] hover:underline cursor-pointer"
+              className="text-xs font-semibold text-[#059669] dark:text-[#10B981] hover:underline cursor-pointer px-2 py-1 min-h-[36px]"
             >
-              Ver em Boletos
+              Ver todos
             </button>
-          </div>
+          }
+        >
           {pendingCnpjBoletos.length === 0 ? (
-            <p className="text-xs text-slate-400 py-4">Nenhuma guia ou boleto PJ pendente no momento.</p>
+            <p className="text-xs text-slate-400 py-3">Nenhuma guia ou boleto PJ pendente no momento.</p>
           ) : (
             <ul className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
               {pendingCnpjBoletos.map((b) => (
-                <li key={b.id} className="py-3 flex items-center justify-between gap-3">
+                <li key={b.id} className="py-2.5 flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <p className="font-bold text-slate-800 dark:text-slate-100 truncate">{b.beneficiario}</p>
                     <small className="text-slate-400">
                       Vencimento: {b.vencimento.split('-').reverse().join('/')}
                     </small>
                   </div>
-                  <span className="font-money px-2.5 py-1 bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 rounded-md font-bold shrink-0">
+                  <span className="font-money text-amber-700 dark:text-amber-300 font-bold shrink-0">
                     {formatarValor(b.valorOriginal, hideValues)}
                   </span>
                 </li>
               ))}
             </ul>
           )}
-        </div>
+        </CollapsibleSection>
       </div>
 
-      {/* Search + Transactions */}
-      <div className="sf-card overflow-hidden">
-        <div className="p-4 sm:px-6 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <h3 className="font-display text-sm font-bold text-[#0F172A] dark:text-white">
-            Movimentações empresariais ({filtered.length})
-          </h3>
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
-            <div className="relative w-full sm:w-64">
-              <Search className="absolute left-3 top-3.5 w-4 h-4 text-slate-400" />
-              <input
-                type="text"
-                placeholder="Buscar movimentação PJ..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="w-full pl-9 pr-3 py-2 border border-slate-200 dark:border-slate-700 rounded-xl text-sm bg-slate-50/50 dark:bg-slate-800 dark:text-white outline-none focus:border-emerald-500 min-h-11"
-              />
-            </div>
-            <label className="flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer min-h-11 shrink-0">
-              <input
-                type="checkbox"
-                checked={showCancelled}
-                onChange={(e) => setShowCancelled(e.target.checked)}
-                className="accent-emerald-600"
-              />
-              Exibir cancelados
-            </label>
+      {/* Collapsible Search & Filters */}
+      <CollapsibleSection
+        storageKey="cnpj_filters"
+        title="Filtros e busca"
+        mobileTitle="Filtros"
+        icon={<SlidersHorizontal size={16} />}
+        summaryText={`${filtered.length} reg.`}
+        defaultCollapsedOnMobile
+      >
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+          <div className="relative flex-1">
+            <Search className="absolute left-3 top-3.5 w-4 h-4 text-slate-400" />
+            <input
+              type="text"
+              placeholder="Buscar movimentação PJ..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="w-full pl-9 pr-3 py-2 border border-slate-200 dark:border-slate-700 rounded-xl text-sm bg-slate-50/50 dark:bg-slate-800 dark:text-white outline-none focus:border-emerald-500 min-h-11"
+            />
           </div>
+          <label className="flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer min-h-11 shrink-0">
+            <input
+              type="checkbox"
+              checked={showCancelled}
+              onChange={(e) => setShowCancelled(e.target.checked)}
+              className="accent-emerald-600"
+            />
+            Exibir cancelados
+          </label>
+        </div>
+      </CollapsibleSection>
+
+      {/* Transactions List / Table */}
+      <div className="sf-card overflow-hidden">
+        <div className="px-3.5 py-3 sm:px-6 sm:py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+          <h3 className="font-display text-sm font-bold text-[#0F172A] dark:text-white">
+            <span className="sm:hidden">Lançamentos PJ</span>
+            <span className="hidden sm:inline">Movimentações empresariais</span>
+          </h3>
+          <span className="text-xs text-[#64748B] dark:text-slate-400 font-money">{filtered.length} reg.</span>
         </div>
 
         {drilldownFilter && (
-          <div className="px-5 py-2.5 border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 flex flex-wrap items-center gap-2 text-xs">
+          <div className="px-4 py-2.5 border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 flex flex-wrap items-center gap-2 text-xs">
             <span className="font-semibold text-slate-500 dark:text-slate-400">Filtro ativo:</span>
             {drilldownFilter.accountLabel && (
               <span className="px-2.5 py-0.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200 font-bold">
@@ -370,132 +405,148 @@ export const CnpjView: React.FC<CnpjViewProps> = ({
             Nenhuma movimentação CNPJ encontrada no período selecionado.
           </div>
         ) : !isDesktop ? (
-          <VirtualCardList
-            items={filtered}
-            itemHeight={156}
-            getKey={(t) => t.id}
-            className="divide-y divide-slate-100 dark:divide-slate-800"
-            renderItem={(t) => {
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            {filtered.slice(0, mobileVisibleCount).map((t) => {
               const displayAmount = fromCents(getTransactionAmountCents(t));
               const isConfirmed = t.status === 'CONFIRMED';
               const hasReversalLock = Boolean(t.reversedTransactionId || t.reversalTransactionId);
               const acc = t.accountId ? accountById.get(t.accountId) : undefined;
+              const isExpanded = expandedId === t.id;
               return (
-                <div className="p-4 space-y-2">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-start gap-2.5 min-w-0">
+                <div key={t.id} className="px-3.5 py-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setExpandedId((prev) => (prev === t.id ? null : t.id))}
+                    aria-expanded={isExpanded}
+                    className="w-full min-h-[44px] flex items-center justify-between gap-2.5 text-left cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
                       <BankLogo
                         bankName={acc?.institutionName || t.account || 'Banco'}
                         bankCode={acc?.bankCode}
                         logoUrl={acc?.logoUrl}
-                        size={36}
-                        className="mt-0.5"
+                        size={30}
                       />
-                      <div className="min-w-0">
-                        <div className="font-bold text-sm text-slate-900 dark:text-white truncate">
+                      <div className="min-w-0 flex-1">
+                        <div className="font-bold text-[13px] text-slate-900 dark:text-white truncate">
                           {t.description}
                         </div>
-                        <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                          {t.date.split('-').reverse().join('/')} ·{' '}
-                          {acc ? `${acc.institutionName} · ${acc.accountName}` : t.account}
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                          {t.date.split('-').reverse().slice(0, 2).join('/')} · {t.category} ·{' '}
+                          {acc ? acc.institutionName : t.account}
                         </div>
                       </div>
                     </div>
-                    <div
-                      className={`font-money text-sm font-extrabold shrink-0 ${
-                        t.direction === 'INCOME'
-                          ? 'text-[#059669] dark:text-[#10B981]'
-                          : 'text-red-700 dark:text-red-400'
-                      }`}
-                    >
-                      {hideValues
-                        ? formatarValor(displayAmount, true)
-                        : `${t.direction === 'INCOME' ? '+ ' : '− '}${formatarValor(displayAmount, false)}`}
-                    </div>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="px-2 py-0.5 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 rounded-md text-xs font-medium">
-                        {t.category}
-                      </span>
-                      {renderStatusBadge(t)}
-                      {t.operationType && (
-                        <span className="px-2 py-0.5 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-md text-[11px] font-medium">
-                          {OPERATION_TYPE_LABELS[t.operationType]}
-                        </span>
-                      )}
-                      {t.counterparty && (
-                        <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-[160px]">
-                          · {t.counterparty}
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-1">
-                      {onTraceTransaction && (t.origin === 'IMPORT' || t.origin === 'OPEN_FINANCE' || Boolean(t.idempotencyKey || t.externalId)) && (
-                        <button
-                          type="button"
-                          onClick={() => onTraceTransaction(t)}
-                          className="min-w-10 min-h-10 grid place-items-center text-slate-500 hover:text-[#059669] dark:text-slate-400 dark:hover:text-[#10B981] cursor-pointer"
-                          aria-label={`Rastrear movimentação ${t.description}`}
-                          title="Rastrear movimentação"
-                        >
-                          <Eye className="w-4 h-4" />
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => onEditTransaction(t)}
-                        className="min-w-10 min-h-10 grid place-items-center text-slate-500 hover:text-[#0F172A] dark:text-slate-400 dark:hover:text-white cursor-pointer"
-                        aria-label={`Editar ${t.description}`}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span
+                        className={`font-money text-xs font-extrabold ${
+                          t.direction === 'INCOME'
+                            ? 'text-[#059669] dark:text-[#10B981]'
+                            : 'text-red-700 dark:text-red-400'
+                        }`}
                       >
-                        <Pencil className="w-4 h-4" />
-                      </button>
-                      {t.status === 'CANCELLED' ? (
-                        onRestoreTransaction && (
+                        {hideValues
+                          ? formatarValor(displayAmount, true)
+                          : `${t.direction === 'INCOME' ? '+' : '−'} ${formatarValor(displayAmount, false)}`}
+                      </span>
+                      <ChevronDown
+                        size={15}
+                        className={`text-slate-400 transition-transform ${isExpanded ? 'rotate-180' : ''}`}
+                      />
+                    </div>
+                  </button>
+
+                  {isExpanded && (
+                    <div className="mt-2 pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                      <div className="text-[11px] text-slate-600 dark:text-slate-300 space-y-0.5">
+                        <div>
+                          Data: <strong>{t.date.split('-').reverse().join('/')}</strong> · Conta:{' '}
+                          <strong>{acc ? `${acc.institutionName} · ${acc.accountName}` : t.account}</strong>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span>Categoria: {t.category}</span>
+                          {t.operationType && <span>· {OPERATION_TYPE_LABELS[t.operationType]}</span>}
+                          {t.counterparty && <span>· {t.counterparty}</span>}
+                          {renderStatusBadge(t)}
+                        </div>
+                        {t.externalId && (
+                          <div className="font-mono text-[10px] text-slate-400 truncate">
+                            ID: {t.externalId}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-end gap-1.5">
+                        {onTraceTransaction && (t.origin === 'IMPORT' || t.origin === 'OPEN_FINANCE' || Boolean(t.idempotencyKey || t.externalId)) && (
                           <button
                             type="button"
-                            onClick={() => onRestoreTransaction(t.id)}
-                            className="px-2.5 min-h-9 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                            onClick={() => onTraceTransaction(t)}
+                            className="min-h-11 px-3 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 hover:text-[#059669] dark:text-slate-300 dark:hover:text-[#10B981] inline-flex items-center gap-1 cursor-pointer"
+                            aria-label={`Rastrear movimentação ${t.description}`}
                           >
-                            <RotateCcw className="w-3.5 h-3.5" /> Restaurar
+                            <Eye className="w-3.5 h-3.5" /> Rastrear
                           </button>
-                        )
-                      ) : isConfirmed ? (
+                        )}
                         <button
                           type="button"
-                          disabled={hasReversalLock}
-                          onClick={() => handleDelete(t)}
-                          className="min-w-10 min-h-10 grid place-items-center text-slate-500 hover:text-amber-600 dark:text-slate-400 dark:hover:text-amber-400 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
-                          aria-label={
-                            hasReversalLock
-                              ? `Estorno já vinculado a ${t.description}`
-                              : `Estornar ${t.description}`
-                          }
-                          title={
-                            hasReversalLock
-                              ? 'Lançamento já possui estorno vinculado'
-                              : 'Estornar lançamento'
-                          }
+                          onClick={() => onEditTransaction(t)}
+                          className="min-h-11 px-3 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1 cursor-pointer"
+                          aria-label={`Editar ${t.description}`}
                         >
-                          <RotateCcw className="w-4 h-4" />
+                          <Pencil className="w-3.5 h-3.5" /> Editar
                         </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => handleDelete(t)}
-                          className="min-w-10 min-h-10 grid place-items-center text-slate-500 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400 cursor-pointer"
-                          aria-label={`Cancelar ${t.description}`}
-                          title="Cancelar lançamento"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      )}
+                        {t.status === 'CANCELLED' ? (
+                          onRestoreTransaction && (
+                            <button
+                              type="button"
+                              onClick={() => onRestoreTransaction(t.id)}
+                              className="min-h-11 px-3 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 rounded-lg text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" /> Restaurar
+                            </button>
+                          )
+                        ) : isConfirmed ? (
+                          <button
+                            type="button"
+                            disabled={hasReversalLock}
+                            onClick={() => handleDelete(t)}
+                            className="min-h-11 px-3 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-amber-700 dark:text-amber-300 disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center gap-1 cursor-pointer"
+                            aria-label={
+                              hasReversalLock
+                                ? `Estorno já vinculado a ${t.description}`
+                                : `Estornar ${t.description}`
+                            }
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" /> Estornar
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(t)}
+                            className="min-h-11 px-3 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-red-600 dark:text-red-400 inline-flex items-center gap-1 cursor-pointer"
+                            aria-label={`Cancelar ${t.description}`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" /> Cancelar
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </div>
               );
-            }}
-          />
+            })}
+            {filtered.length > mobileVisibleCount && (
+              <div className="p-3 text-center">
+                <button
+                  type="button"
+                  onClick={() => setMobileVisibleCount((c) => c + 40)}
+                  className="min-h-11 px-4 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#0F172A] dark:text-white cursor-pointer"
+                >
+                  Exibir mais ({filtered.length - mobileVisibleCount} restantes)
+                </button>
+              </div>
+            )}
+          </div>
         ) : (
           <div
             ref={tableContainerRef}

@@ -821,7 +821,7 @@ export const CardsView: React.FC<CardsViewProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-5">
             {cards.map((card) => {
               const cardAnalytics = calculateCardAnalytics(card, transactions, {}, cardInvoices);
               const { totalLimit, availableLimit, usagePercentage } = cardAnalytics.limitAnalysis;
@@ -831,7 +831,7 @@ export const CardsView: React.FC<CardsViewProps> = ({
               return (
                 <div
                   key={card.id}
-                  className="sf-card p-5 flex flex-col justify-between min-w-0"
+                  className="sf-card p-3.5 sm:p-5 flex flex-col justify-between min-w-0"
                 >
                   <div>
                     <div className="flex items-center justify-between mb-4">

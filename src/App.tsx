@@ -232,6 +232,7 @@ export default function App() {
     initialCardRoute ? 'cards' : 'dashboard'
   );
   const [drilldownFilter, setDrilldownFilter] = useState<LedgerDrilldownFilter | null>(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [scope, setScope] = useState<EntityScope>('CONSOLIDATED');
   const [period, setPeriod] = useState(() => currentMonthLocal());
   const [hideValues, setHideValues] = useState<boolean>(() => {
@@ -3162,6 +3163,7 @@ export default function App() {
             onOpenCloudSheet={() => setIsCloudSheetModalOpen(true)}
             hideValues={hideValues}
             onToggleHideValues={toggleHideValues}
+            onOpenMobileMenu={() => setMobileMenuOpen(true)}
           />
 
           <main className="p-4 pb-24 sm:p-8 sm:pb-24 md:pb-8 max-w-[1600px] w-full mx-auto flex-1">
@@ -3593,6 +3595,12 @@ export default function App() {
         setCurrentTab={(tab) => handleNavigate(tab)}
         scope={scope}
         onOpenNew={() => openNewModalForEntity(scope === 'CNPJ' ? 'CNPJ' : 'CPF')}
+        moreOpen={mobileMenuOpen}
+        onMoreOpenChange={setMobileMenuOpen}
+        theme={theme}
+        onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+        onOpenShare={() => setShareSheetOpen(true)}
+        onOpenCloudSheet={() => setIsCloudSheetModalOpen(true)}
       />
 
       <OfflineIndicator

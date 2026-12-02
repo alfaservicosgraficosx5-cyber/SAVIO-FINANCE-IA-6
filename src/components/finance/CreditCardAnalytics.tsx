@@ -14,6 +14,8 @@ import { usePrivacy } from '../../contexts/PrivacyContext';
 import { formatDateBR } from '../../utils/dateUtils';
 import { formatarValor } from '../../utils/formatters';
 
+import { CollapsibleSection } from '../ui/CollapsibleSection';
+
 interface CreditCardAnalyticsProps {
   card: CreditCard;
   transactions: readonly Transaction[];
@@ -69,10 +71,10 @@ export const CreditCardAnalytics: React.FC<CreditCardAnalyticsProps> = ({
   }, [transactions, card.id]);
 
   return (
-    <div className="space-y-5 animate-fadeIn">
+    <div className="space-y-4 sm:space-y-5 animate-fadeIn">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
           <button
             type="button"
             onClick={onBack}
@@ -84,25 +86,31 @@ export const CreditCardAnalytics: React.FC<CreditCardAnalyticsProps> = ({
             bankName={card.institutionName}
             bankCode={card.bankCode}
             logoUrl={card.logoUrl}
-            size={42}
+            size={38}
           />
           <div className="min-w-0">
-            <h2 className="font-display text-lg sm:text-xl font-bold text-[#0F172A] dark:text-white truncate">
-              {card.cardName} · Final {card.last4}
+            <h2 className="font-display text-base sm:text-xl font-bold text-[#0F172A] dark:text-white truncate">
+              {card.cardName} · {card.last4}
             </h2>
-            <p className="text-xs text-[#64748B] dark:text-slate-300">
-              {card.institutionName} · {card.entityId} · Fechamento: {formatDateBR(analytics.closingDate)} · Vencimento: {formatDateBR(analytics.dueDate)}
-              {analytics.nextClosingDate ? ` · Próx. fech.: ${formatDateBR(analytics.nextClosingDate)}` : ''}
+            <p className="text-[11px] sm:text-xs text-[#64748B] dark:text-slate-300 truncate">
+              {card.institutionName} · {card.entityId} · Fecha {formatDateBR(analytics.closingDate)} · Vence{' '}
+              {formatDateBR(analytics.dueDate)}
+              {analytics.nextClosingDate ? (
+                <span className="hidden sm:inline">
+                  {' '}
+                  · Próx. fech.: {formatDateBR(analytics.nextClosingDate)}
+                </span>
+              ) : null}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto">
           {onRegisterPurchase && (
             <button
               type="button"
               onClick={() => onRegisterPurchase(card)}
-              className="min-h-10 px-3.5 rounded-xl border border-[#E2E8F0] dark:border-white/15 bg-white dark:bg-[#11185A] text-xs font-semibold text-[#0F172A] dark:text-white cursor-pointer"
+              className="flex-1 sm:flex-initial min-h-10 px-3.5 rounded-xl border border-[#E2E8F0] dark:border-white/15 bg-white dark:bg-[#11185A] text-xs font-semibold text-[#0F172A] dark:text-white cursor-pointer"
             >
               Nova compra
             </button>
@@ -111,7 +119,7 @@ export const CreditCardAnalytics: React.FC<CreditCardAnalyticsProps> = ({
             <button
               type="button"
               onClick={() => onPayInvoice({ ...card, currentInvoiceAmount: analytics.currentBillAmount })}
-              className="min-h-10 px-4 rounded-xl bg-[#059669] hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
+              className="flex-1 sm:flex-initial min-h-10 px-4 rounded-xl bg-[#059669] hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
             >
               Pagar fatura
             </button>
@@ -120,24 +128,27 @@ export const CreditCardAnalytics: React.FC<CreditCardAnalyticsProps> = ({
       </div>
 
       {/* Limit Usage Gauge */}
-      <div className="sf-card p-5 space-y-3">
+      <div className="sf-card p-3.5 sm:p-5 space-y-2.5 sm:space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <span className="text-xs font-medium text-[#64748B] dark:text-slate-300">
-              Utilização do limite total ({formatarValor(analytics.limitAnalysis.totalLimit, hideValues)})
+            <span className="text-[11px] sm:text-xs font-medium text-[#64748B] dark:text-slate-300">
+              <span className="sm:hidden">Limite ({formatarValor(analytics.limitAnalysis.totalLimit, hideValues)})</span>
+              <span className="hidden sm:inline">
+                Utilização do limite total ({formatarValor(analytics.limitAnalysis.totalLimit, hideValues)})
+              </span>
             </span>
-            <div className="font-money text-xl font-extrabold text-[#0F172A] dark:text-white mt-0.5">
+            <div className="font-money text-base sm:text-xl font-extrabold text-[#0F172A] dark:text-white mt-0.5">
               {analytics.limitAnalysis.usagePercentage.toFixed(1)}% utilizado
             </div>
           </div>
           <div className="text-right text-xs">
-            <span className="text-[#64748B] dark:text-slate-300 block">Limite disponível</span>
-            <strong className="font-money text-base font-bold text-[#059669] dark:text-[#10B981]">
+            <span className="text-[#64748B] dark:text-slate-300 block">Disponível</span>
+            <strong className="font-money text-sm sm:text-base font-bold text-[#059669] dark:text-[#10B981]">
               {formatarValor(analytics.limitAnalysis.availableLimit, hideValues)}
             </strong>
           </div>
         </div>
-        <div className="w-full h-2.5 rounded-full bg-slate-100 dark:bg-white/10 overflow-hidden">
+        <div className="w-full h-2 sm:h-2.5 rounded-full bg-slate-100 dark:bg-white/10 overflow-hidden">
           <div
             className={`h-full rounded-full transition-all ${
               analytics.limitAnalysis.isNearLimit ? 'bg-[#EF4444]' : 'bg-[#059669]'
@@ -147,48 +158,58 @@ export const CreditCardAnalytics: React.FC<CreditCardAnalyticsProps> = ({
         </div>
       </div>
 
-      {/* KPI Grid */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      {/* KPI Grid: Compact 2 columns on mobile */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
         <FinanceSummaryCard
           title="Fatura atual"
           value={analytics.currentBillAmount}
           subtitle={`Vencimento ${formatDateBR(analytics.dueDate)}`}
+          mobileSubtitle={`Vence ${formatDateBR(analytics.dueDate)}`}
           tone={analytics.currentBillAmount > 0 ? 'expense' : 'income'}
-          icon={<ReceiptText size={18} strokeWidth={1.75} />}
+          icon={<ReceiptText size={16} strokeWidth={1.75} />}
           hintText="Detalhar"
           ariaLabel={`Abrir detalhamento de Fatura atual de ${card.cardName}`}
           onClick={onOpenIndicator ? () => onOpenIndicator('fatura-atual', filters) : undefined}
         />
         <FinanceSummaryCard
           title="Previsão próxima fatura"
+          mobileTitle="Próxima fatura"
           value={analytics.nextBillEstimate}
           subtitle={
             analytics.nextClosingDate
               ? `Próx. fechamento ${formatDateBR(analytics.nextClosingDate)}`
               : 'Parcelas e lançamentos futuros'
           }
+          mobileSubtitle={
+            analytics.nextClosingDate
+              ? `Fecha ${formatDateBR(analytics.nextClosingDate)}`
+              : 'Ciclo seguinte'
+          }
           tone="amber"
-          icon={<CreditCardIcon size={18} strokeWidth={1.75} />}
+          icon={<CreditCardIcon size={16} strokeWidth={1.75} />}
           hintText="Ver previsão"
           ariaLabel={`Abrir previsão da próxima fatura de ${card.cardName}`}
           onClick={onOpenIndicator ? () => onOpenIndicator('proxima-fatura', filters) : undefined}
         />
         <FinanceSummaryCard
           title="Compras à vista"
+          mobileTitle="À vista"
           value={analytics.cashPurchasesTotal}
           subtitle="No período filtrado"
+          mobileSubtitle="No período"
           tone="navy"
-          icon={<Wallet size={18} strokeWidth={1.75} />}
+          icon={<Wallet size={16} strokeWidth={1.75} />}
           hintText="Listar"
           ariaLabel={`Abrir detalhamento de Compras à vista de ${card.cardName}`}
           onClick={onOpenIndicator ? () => onOpenIndicator('compras-a-vista', filters) : undefined}
         />
         <FinanceSummaryCard
           title="Compras parceladas"
+          mobileTitle="Parceladas"
           value={analytics.installmentPurchasesTotal}
           subtitle={`${analytics.installmentCount} parcela(s)`}
           tone="neutral"
-          icon={<Layers size={18} strokeWidth={1.75} />}
+          icon={<Layers size={16} strokeWidth={1.75} />}
           hintText="Ver planos"
           ariaLabel={`Abrir detalhamento de Compras parceladas de ${card.cardName}`}
           onClick={
@@ -198,18 +219,21 @@ export const CreditCardAnalytics: React.FC<CreditCardAnalyticsProps> = ({
       </div>
 
       {analytics.spendingByType.length > 0 && (
-        <div className="sf-card p-4 space-y-2">
-          <div className="text-xs font-bold text-[#0F172A] dark:text-white">
-            Distribuição por tipo de lançamento (separado das categorias)
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+        <CollapsibleSection
+          storageKey={`card_types_${card.id}`}
+          title="Distribuição por tipo de lançamento (separado das categorias)"
+          mobileTitle="Tipos"
+          summaryText={`${analytics.spendingByType.length} tipos`}
+          defaultCollapsedOnMobile={true}
+        >
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5">
             {analytics.spendingByType.map((item) => (
               <div
                 key={item.kind}
                 className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700/70"
               >
                 <div className="flex items-center justify-between text-[11px] text-[#64748B] dark:text-slate-400">
-                  <span>{item.label}</span>
+                  <span className="truncate">{item.label}</span>
                   <span>{item.count}x</span>
                 </div>
                 <div className="font-money text-sm font-extrabold text-[#0F172A] dark:text-white mt-0.5">
@@ -221,7 +245,7 @@ export const CreditCardAnalytics: React.FC<CreditCardAnalyticsProps> = ({
               </div>
             ))}
           </div>
-        </div>
+        </CollapsibleSection>
       )}
 
       <PeriodFilter
@@ -234,14 +258,19 @@ export const CreditCardAnalytics: React.FC<CreditCardAnalyticsProps> = ({
         showTypeFilter={false}
         showInstallmentToggle={true}
         compact
+        storageKey={`card_filters_${card.id}`}
+        defaultCollapsedOnMobile={true}
       />
 
       {/* Charts */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5">
         <FinanceChart
           title="Evolução mensal dos gastos no cartão"
+          mobileTitle="Gastos mensais"
           subtitle="À vista vs compras parceladas"
           variant="bar"
+          storageKey={`card_chart_monthly_${card.id}`}
+          defaultCollapsedOnMobile={true}
           data={analytics.monthlySeries as unknown as Array<Record<string, unknown>>}
           xKey="label"
           series={[
@@ -252,7 +281,10 @@ export const CreditCardAnalytics: React.FC<CreditCardAnalyticsProps> = ({
 
         <FinanceChart
           title="Gastos por categoria no cartão"
+          mobileTitle="Categorias"
           variant="donut"
+          storageKey={`card_chart_cats_${card.id}`}
+          defaultCollapsedOnMobile={true}
           data={analytics.expensesByCategory.map((c) => ({
             name: c.category,
             value: c.totalAmount,

@@ -80,6 +80,7 @@ import {
   Camera,
   Check,
   CheckCircle2,
+  ChevronDown,
   Circle,
   ClipboardCheck,
   Eye,
@@ -99,6 +100,7 @@ import {
   ScanSearch,
   ShieldAlert,
   ShieldCheck,
+  SlidersHorizontal,
   Smartphone,
   Sparkles,
   Tag,
@@ -109,6 +111,7 @@ import {
 import { GmailStatementsTab } from '../GmailStatementsTab';
 import { CameraScanModal } from './CameraScanModal';
 import { BankLogo } from '../BankLogo';
+import { CollapsibleSection } from '../ui/CollapsibleSection';
 
 export type ExtractionsSubTab =
   | 'overview'
@@ -260,6 +263,7 @@ export const ExtractionsHubView: React.FC<ExtractionsHubViewProps> = ({
   const [typeFilter, setTypeFilter] = useState<string>('ALL');
   const [currencyFilter, setCurrencyFilter] = useState<string>('ALL');
   const [selectedMovementIds, setSelectedMovementIds] = useState<Set<string>>(new Set());
+  const [expandedMovementId, setExpandedMovementId] = useState<string | null>(null);
 
   // Inline edit / rule learning modal state
   const [editingMovement, setEditingMovement] = useState<ExtractedMovement | null>(null);
@@ -1334,17 +1338,20 @@ export const ExtractionsHubView: React.FC<ExtractionsHubViewProps> = ({
       />
 
       {/* Module Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-12 h-12 rounded-2xl bg-[#061E3E] dark:bg-[#11185A] border border-white/10 text-white grid place-items-center shrink-0">
-            <FileSpreadsheet size={24} />
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+          <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-[#061E3E] dark:bg-[#11185A] border border-white/10 text-white grid place-items-center shrink-0">
+            <FileSpreadsheet size={20} className="sm:hidden" />
+            <FileSpreadsheet size={24} className="hidden sm:block" />
           </div>
           <div className="min-w-0">
-            <h2 className="font-display text-xl sm:text-2xl font-extrabold text-[#0F172A] dark:text-white truncate">
-              Central de Extrações Financeiras
+            <h2 className="font-display text-lg sm:text-2xl font-extrabold text-[#0F172A] dark:text-white truncate">
+              <span className="sm:hidden">Central de Extrações</span>
+              <span className="hidden sm:inline">Central de Extrações Financeiras</span>
             </h2>
-            <p className="text-xs sm:text-sm text-[#64748B] dark:text-slate-400">
-              Extração isolada na origem, aprovação manual obrigatória, rastreabilidade e consolidação transparente.
+            <p className="text-xs sm:text-sm text-[#64748B] dark:text-slate-400 truncate sm:whitespace-normal">
+              <span className="sm:hidden">Importação, revisão e conciliação segura.</span>
+              <span className="hidden sm:inline">Extração isolada na origem, aprovação manual obrigatória, rastreabilidade e consolidação transparente.</span>
             </p>
           </div>
         </div>
@@ -1380,19 +1387,20 @@ export const ExtractionsHubView: React.FC<ExtractionsHubViewProps> = ({
         </div>
       )}
 
-      {/* Sub-navigation Tabs (Responsive wrapping without horizontal page overflow) */}
+      {/* Sub-navigation Tabs (Single-row horizontal scroll on mobile, wrap on desktop) */}
       <nav
         aria-label="Seções da Central de Extrações"
-        className="flex flex-wrap gap-1.5 bg-white dark:bg-[#11185A] border border-[#E2E8F0] dark:border-white/10 p-1.5 rounded-2xl"
+        className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap bg-white dark:bg-[#11185A] border border-[#E2E8F0] dark:border-white/10 p-1.5 rounded-2xl"
       >
         {(
           [
-            { id: 'overview', label: 'Visão geral & Importar', icon: Upload },
-            { id: 'connectors', label: `Conectores (${connectorHealth.configuredCount})`, icon: Plug },
-            { id: 'gmail', label: 'Extratos do Gmail', icon: Mail },
+            { id: 'overview', label: 'Visão geral & Importar', mobileLabel: 'Importar', icon: Upload },
+            { id: 'connectors', label: `Conectores (${connectorHealth.configuredCount})`, mobileLabel: `Conectores (${connectorHealth.configuredCount})`, icon: Plug },
+            { id: 'gmail', label: 'Extratos do Gmail', mobileLabel: 'Gmail', icon: Mail },
             {
               id: 'review',
               label: `Revisão (${overviewStats.pending + overviewStats.unknown + overviewStats.approved})`,
+              mobileLabel: `Revisão (${overviewStats.pending + overviewStats.unknown + overviewStats.approved})`,
               icon: ClipboardCheck,
             },
             {
@@ -1402,13 +1410,18 @@ export const ExtractionsHubView: React.FC<ExtractionsHubViewProps> = ({
                   ? ` (${activeBatch?.integrityAudit?.findings.filter((f) => f.severity !== 'INFO' && !f.resolvedAction).length})`
                   : ''
               }`,
+              mobileLabel: `Auditoria${
+                (activeBatch?.integrityAudit?.findings.filter((f) => f.severity !== 'INFO' && !f.resolvedAction).length || 0) > 0
+                  ? ` (${activeBatch?.integrityAudit?.findings.filter((f) => f.severity !== 'INFO' && !f.resolvedAction).length})`
+                  : ''
+              }`,
               icon: ShieldAlert,
             },
-            { id: 'reconcile', label: 'Conciliação', icon: Scale },
-            { id: 'institutions', label: 'Instituições e Contas', icon: Building2 },
-            { id: 'consolidation', label: 'Consolidação', icon: Layers },
-            { id: 'history', label: `Histórico & Regras (${batches.length})`, icon: History },
-          ] as Array<{ id: ExtractionsSubTab; label: string; icon: React.ComponentType<{ size?: number }> }>
+            { id: 'reconcile', label: 'Conciliação', mobileLabel: 'Conciliar', icon: Scale },
+            { id: 'institutions', label: 'Instituições e Contas', mobileLabel: 'Bancos', icon: Building2 },
+            { id: 'consolidation', label: 'Consolidação', mobileLabel: 'Consolidar', icon: Layers },
+            { id: 'history', label: `Histórico & Regras (${batches.length})`, mobileLabel: `Histórico (${batches.length})`, icon: History },
+          ] as Array<{ id: ExtractionsSubTab; label: string; mobileLabel: string; icon: React.ComponentType<{ size?: number }> }>
         ).map((tab) => {
           const Icon = tab.icon;
           const active = subTab === tab.id;
@@ -1417,14 +1430,15 @@ export const ExtractionsHubView: React.FC<ExtractionsHubViewProps> = ({
               key={tab.id}
               type="button"
               onClick={() => setSubTab(tab.id)}
-              className={`min-h-10 px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+              className={`min-h-10 px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
                 active
                   ? 'bg-[#061E3E] text-white dark:bg-[#059669]'
                   : 'text-[#64748B] dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10'
               }`}
             >
               <Icon size={14} />
-              <span>{tab.label}</span>
+              <span className="sm:hidden">{tab.mobileLabel}</span>
+              <span className="hidden sm:inline">{tab.label}</span>
             </button>
           );
         })}
@@ -1432,9 +1446,9 @@ export const ExtractionsHubView: React.FC<ExtractionsHubViewProps> = ({
 
       {/* ==================== TAB 1: VISÃO GERAL & IMPORTAÇÃO ==================== */}
       {subTab === 'overview' && (
-        <div className="space-y-5">
+        <div className="space-y-4 sm:space-y-5">
           {/* 4 Quick Action Cards */}
-          <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <section className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
             {quickCards.map((card) => {
               const Icon = card.icon;
               return (
@@ -1442,110 +1456,126 @@ export const ExtractionsHubView: React.FC<ExtractionsHubViewProps> = ({
                   key={card.title}
                   type="button"
                   onClick={card.onClick}
-                  className={`min-w-0 flex items-center gap-3 p-4 rounded-2xl border text-left transition-all cursor-pointer ${
+                  className={`min-w-0 flex items-center gap-2.5 sm:gap-3 p-3 sm:p-4 rounded-2xl border text-left transition-all cursor-pointer ${
                     card.primary
                       ? 'bg-[#061E3E] border-[#061E3E] dark:bg-[#11185A] dark:border-white/20 text-white hover:bg-[#0F172A]'
                       : 'bg-white dark:bg-[#11185A] border-[#E2E8F0] dark:border-white/10 text-[#0F172A] dark:text-white hover:border-[#059669]'
                   }`}
                 >
                   <span className="shrink-0">
-                    <Icon size={22} />
+                    <Icon size={18} />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <strong className="block text-sm font-bold truncate">{card.title}</strong>
+                    <strong className="block text-xs sm:text-sm font-bold truncate">{card.title}</strong>
                     <small
-                      className={`block text-[11px] truncate ${
+                      className={`hidden sm:block text-[11px] truncate ${
                         card.primary ? 'text-blue-100' : 'text-[#64748B] dark:text-slate-400'
                       }`}
                     >
                       {card.desc}
                     </small>
                   </span>
-                  <ArrowRight size={16} className="shrink-0" />
+                  <ArrowRight size={14} className="shrink-0 hidden sm:block" />
                 </button>
               );
             })}
           </section>
 
-          {/* 8 Overview KPIs */}
-          <section className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5">
-            {[
-              { label: 'Arquivos', value: overviewStats.totalFiles, tone: 'text-[#0F172A] dark:text-white' },
-              { label: 'Novos lanç.', value: overviewStats.newMovements, tone: 'text-[#059669] dark:text-[#10B981]' },
-              { label: 'Pendentes', value: overviewStats.pending, tone: 'text-amber-700 dark:text-amber-300' },
-              { label: 'Aprovadas', value: overviewStats.approved, tone: 'text-[#059669] dark:text-[#10B981]' },
-              { label: 'Integradas', value: overviewStats.integrated, tone: 'text-emerald-700 dark:text-emerald-300' },
-              { label: 'Duplicidades', value: overviewStats.duplicates, tone: 'text-amber-700 dark:text-amber-400' },
-              { label: 'Divergências', value: overviewStats.divergences, tone: overviewStats.divergences > 0 ? 'text-amber-700 dark:text-amber-300' : 'text-slate-600 dark:text-slate-300' },
-              { label: 'Erros', value: overviewStats.errors, tone: 'text-[#DC3545]' },
-            ].map((k) => (
-              <div
-                key={k.label}
-                className="bg-white dark:bg-[#11185A] border border-[#E2E8F0] dark:border-white/10 rounded-xl p-3"
-              >
-                <span className="block text-[10px] font-semibold text-slate-400 uppercase tracking-wide truncate">
-                  {k.label}
+          {/* 8 Overview KPIs (collapsible on mobile) */}
+          <CollapsibleSection
+            storageKey="ext_overview_kpis"
+            title="Resumo dos lotes extraídos"
+            mobileTitle="Resumo dos lotes"
+            summaryText={`${overviewStats.totalFiles} arq. · ${overviewStats.pending} pend.`}
+            defaultCollapsedOnMobile
+          >
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
+              {[
+                { label: 'Arquivos', value: overviewStats.totalFiles, tone: 'text-[#0F172A] dark:text-white' },
+                { label: 'Novos lanç.', value: overviewStats.newMovements, tone: 'text-[#059669] dark:text-[#10B981]' },
+                { label: 'Pendentes', value: overviewStats.pending, tone: 'text-amber-700 dark:text-amber-300' },
+                { label: 'Aprovadas', value: overviewStats.approved, tone: 'text-[#059669] dark:text-[#10B981]' },
+                { label: 'Integradas', value: overviewStats.integrated, tone: 'text-emerald-700 dark:text-emerald-300' },
+                { label: 'Duplicidades', value: overviewStats.duplicates, tone: 'text-amber-700 dark:text-amber-400' },
+                { label: 'Divergências', value: overviewStats.divergences, tone: overviewStats.divergences > 0 ? 'text-amber-700 dark:text-amber-300' : 'text-slate-600 dark:text-slate-300' },
+                { label: 'Erros', value: overviewStats.errors, tone: 'text-[#DC3545]' },
+              ].map((k) => (
+                <div
+                  key={k.label}
+                  className="bg-slate-50 dark:bg-white/5 border border-[#E2E8F0] dark:border-white/10 rounded-xl p-2.5 sm:p-3"
+                >
+                  <span className="block text-[10px] font-semibold text-slate-400 uppercase tracking-wide truncate">
+                    {k.label}
+                  </span>
+                  <strong className={`font-money block text-base sm:text-lg font-extrabold tabular-nums mt-0.5 ${k.tone}`}>
+                    {k.value}
+                  </strong>
+                </div>
+              ))}
+            </div>
+          </CollapsibleSection>
+
+          {/* Phase 8 Operational Sync & Integrity Summary Bar (collapsible on mobile) */}
+          <CollapsibleSection
+            storageKey="ext_sync_status"
+            title="Status de conectores e auditoria"
+            mobileTitle="Conectores e auditoria"
+            summaryText={`${connectorHealth.configuredCount}/${connectorHealth.totalConnectors} fontes`}
+            defaultCollapsedOnMobile
+          >
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+              <div>
+                <span className="block text-[10px] font-semibold text-slate-400 uppercase">
+                  Última atualização
                 </span>
-                <strong className={`font-money block text-lg font-extrabold tabular-nums mt-0.5 ${k.tone}`}>
-                  {k.value}
+                <strong className="text-[#0F172A] dark:text-white">
+                  {connectorHealth.lastSyncAt
+                    ? new Date(connectorHealth.lastSyncAt).toLocaleString('pt-BR')
+                    : 'Nenhuma sincronização'}
                 </strong>
               </div>
-            ))}
-          </section>
-
-          {/* Phase 8 Operational Sync & Integrity Summary Bar */}
-          <section className="sf-card p-3.5 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-            <div>
-              <span className="block text-[10px] font-semibold text-slate-400 uppercase">
-                Última atualização
-              </span>
-              <strong className="text-[#0F172A] dark:text-white">
-                {connectorHealth.lastSyncAt
-                  ? new Date(connectorHealth.lastSyncAt).toLocaleString('pt-BR')
-                  : 'Nenhuma sincronização'}
-              </strong>
+              <div>
+                <span className="block text-[10px] font-semibold text-slate-400 uppercase">
+                  Fontes conectadas
+                </span>
+                <strong className="text-[#0F172A] dark:text-white">
+                  {connectorHealth.configuredCount} de {connectorHealth.totalConnectors}
+                </strong>
+                <button
+                  type="button"
+                  onClick={() => setSubTab('connectors')}
+                  className="ml-2 text-[11px] font-bold text-[#059669] underline cursor-pointer"
+                >
+                  Gerenciar
+                </button>
+              </div>
+              <div>
+                <span className="block text-[10px] font-semibold text-slate-400 uppercase">
+                  Faturas pendentes de revisão
+                </span>
+                <strong className="text-[#0F172A] dark:text-white">
+                  {overviewStats.pendingInvoices} cartão(ões)
+                </strong>
+              </div>
+              <div>
+                <span className="block text-[10px] font-semibold text-slate-400 uppercase">
+                  Auditoria do lote ativo
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSubTab('audit')}
+                  className="font-bold text-[#061E3E] dark:text-blue-300 underline cursor-pointer"
+                >
+                  {activeBatch
+                    ? `${activeBatch.integrityAudit?.findings.filter((f) => f.severity !== 'INFO' && !f.resolvedAction).length || 0} alerta(s) aberto(s)`
+                    : 'Ver auditoria'}
+                </button>
+              </div>
             </div>
-            <div>
-              <span className="block text-[10px] font-semibold text-slate-400 uppercase">
-                Fontes conectadas
-              </span>
-              <strong className="text-[#0F172A] dark:text-white">
-                {connectorHealth.configuredCount} de {connectorHealth.totalConnectors}
-              </strong>
-              <button
-                type="button"
-                onClick={() => setSubTab('connectors')}
-                className="ml-2 text-[11px] font-bold text-[#059669] underline cursor-pointer"
-              >
-                Gerenciar
-              </button>
-            </div>
-            <div>
-              <span className="block text-[10px] font-semibold text-slate-400 uppercase">
-                Faturas pendentes de revisão
-              </span>
-              <strong className="text-[#0F172A] dark:text-white">
-                {overviewStats.pendingInvoices} cartão(ões)
-              </strong>
-            </div>
-            <div>
-              <span className="block text-[10px] font-semibold text-slate-400 uppercase">
-                Auditoria do lote ativo
-              </span>
-              <button
-                type="button"
-                onClick={() => setSubTab('audit')}
-                className="font-bold text-[#061E3E] dark:text-blue-300 underline cursor-pointer"
-              >
-                {activeBatch
-                  ? `${activeBatch.integrityAudit?.findings.filter((f) => f.severity !== 'INFO' && !f.resolvedAction).length || 0} alerta(s) aberto(s)`
-                  : 'Ver auditoria'}
-              </button>
-            </div>
-          </section>
+          </CollapsibleSection>
 
           {/* Upload Zone + 7-Stage Pipeline */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5">
             <section className="sf-card p-5 space-y-4">
               <div className="flex items-start justify-between gap-2">
                 <div>
@@ -1627,11 +1657,14 @@ export const ExtractionsHubView: React.FC<ExtractionsHubViewProps> = ({
                 />
               </div>
 
-              {/* Visual Recognized Institutions Preview List */}
-              <div className="space-y-2 pt-2">
-                <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block">
-                  Instituições com Reconhecimento Automático:
-                </span>
+              {/* Visual Recognized Institutions Preview List (collapsible on mobile) */}
+              <CollapsibleSection
+                variant="plain"
+                storageKey="ext_recognized_insts"
+                title="Instituições com Reconhecimento Automático"
+                mobileTitle="Bancos reconhecidos"
+                defaultCollapsedOnMobile
+              >
                 <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
                   {institutions.slice(0, 6).map((inst) => {
                     const isDetected = activeBatch?.identifiedAccount?.institutionId === inst.id;
@@ -1652,7 +1685,7 @@ export const ExtractionsHubView: React.FC<ExtractionsHubViewProps> = ({
                     );
                   })}
                 </div>
-              </div>
+              </CollapsibleSection>
 
               {activeBatch && (
                 <div className="p-3 rounded-xl bg-[#F8FAFC] dark:bg-white/5 border border-[#E2E8F0] dark:border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -1746,63 +1779,60 @@ export const ExtractionsHubView: React.FC<ExtractionsHubViewProps> = ({
               )}
             </section>
 
-            {/* 7-Stage Pipeline Status */}
-            <section className="sf-card p-5 space-y-4">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <h3 className="font-display text-base font-bold text-[#0F172A] dark:text-white">
-                    Fluxo de processamento
-                  </h3>
-                  <p className="text-xs text-[#64748B] dark:text-slate-400">
-                    Camada A isolada — nenhuma gravação definitiva até sua aprovação.
-                  </p>
-                </div>
-                <ScanSearch size={20} className="text-[#0F172A] dark:text-slate-300 shrink-0" />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {PIPELINE_STAGES.map((st, idx) => {
-                  const effectiveStage: ExtractionStage = activeBatch?.stage || currentStage;
-                  const effectiveIdx = PIPELINE_STAGES.findIndex((p) => p.id === effectiveStage);
-                  const completed = effectiveIdx > idx || activeBatch?.status === 'CONCLUIDO';
-                  const current = effectiveIdx === idx && activeBatch?.status !== 'CONCLUIDO';
-                  return (
-                    <div
-                      key={st.id}
-                      className={`flex items-start gap-2.5 p-3 rounded-xl border text-xs ${
-                        current
-                          ? 'border-[#061E3E] bg-[#061E3E]/5 dark:bg-blue-950/30 dark:border-blue-700'
-                          : completed
-                            ? 'border-emerald-200 dark:border-emerald-900 bg-emerald-50/50 dark:bg-emerald-950/20'
-                            : 'border-slate-200 dark:border-white/10 bg-slate-50/50 dark:bg-white/5'
-                      }`}
-                    >
-                      {completed ? (
-                        <CheckCircle2 size={16} className="text-[#059669] dark:text-[#10B981] shrink-0 mt-0.5" />
-                      ) : (
-                        <Circle
-                          size={16}
-                          className={`shrink-0 mt-0.5 ${current ? 'text-[#0F172A] dark:text-blue-400' : 'text-slate-400'}`}
-                        />
-                      )}
-                      <div>
-                        <strong className="block font-bold text-slate-800 dark:text-white">
-                          {idx + 1}. {st.title}
-                        </strong>
-                        {current && <small className="text-[#059669] dark:text-[#10B981] font-semibold">Etapa atual</small>}
+            {/* 7-Stage Pipeline Status (collapsible on mobile) */}
+            <CollapsibleSection
+              storageKey="ext_pipeline"
+              title="Fluxo de processamento"
+              mobileTitle="Etapas do processo"
+              subtitle="Camada A isolada — nenhuma gravação definitiva até sua aprovação."
+              icon={<ScanSearch size={18} />}
+              defaultCollapsedOnMobile
+            >
+              <div className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {PIPELINE_STAGES.map((st, idx) => {
+                    const effectiveStage: ExtractionStage = activeBatch?.stage || currentStage;
+                    const effectiveIdx = PIPELINE_STAGES.findIndex((p) => p.id === effectiveStage);
+                    const completed = effectiveIdx > idx || activeBatch?.status === 'CONCLUIDO';
+                    const current = effectiveIdx === idx && activeBatch?.status !== 'CONCLUIDO';
+                    return (
+                      <div
+                        key={st.id}
+                        className={`flex items-start gap-2.5 p-2.5 sm:p-3 rounded-xl border text-xs ${
+                          current
+                            ? 'border-[#061E3E] bg-[#061E3E]/5 dark:bg-blue-950/30 dark:border-blue-700'
+                            : completed
+                              ? 'border-emerald-200 dark:border-emerald-900 bg-emerald-50/50 dark:bg-emerald-950/20'
+                              : 'border-slate-200 dark:border-white/10 bg-slate-50/50 dark:bg-white/5'
+                        }`}
+                      >
+                        {completed ? (
+                          <CheckCircle2 size={16} className="text-[#059669] dark:text-[#10B981] shrink-0 mt-0.5" />
+                        ) : (
+                          <Circle
+                            size={16}
+                            className={`shrink-0 mt-0.5 ${current ? 'text-[#0F172A] dark:text-blue-400' : 'text-slate-400'}`}
+                          />
+                        )}
+                        <div>
+                          <strong className="block font-bold text-slate-800 dark:text-white">
+                            {idx + 1}. {st.title}
+                          </strong>
+                          {current && <small className="text-[#059669] dark:text-[#10B981] font-semibold">Etapa atual</small>}
+                        </div>
                       </div>
-                    </div>
-                  );
-                })}
-              </div>
+                    );
+                  })}
+                </div>
 
-              <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200 text-xs flex items-center gap-2">
-                <ShieldCheck size={16} className="shrink-0" />
-                <span>
-                  Todas as movimentações passam por conferência e aprovação manual antes de atualizar contas, faturas e patrimônio.
-                </span>
+                <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200 text-xs flex items-center gap-2">
+                  <ShieldCheck size={16} className="shrink-0" />
+                  <span>
+                    Todas as movimentações passam por conferência e aprovação manual antes de atualizar contas, faturas e patrimônio.
+                  </span>
+                </div>
               </div>
-            </section>
+            </CollapsibleSection>
           </div>
 
           {/* Interactive CSV / XLSX Mapper & Sheet Selector */}
@@ -2096,99 +2126,217 @@ export const ExtractionsHubView: React.FC<ExtractionsHubViewProps> = ({
                         </span>
                       </div>
                     )}
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#64748B] dark:text-slate-300">
-                      {activeBatch.identifiedAccount.bankName && (
-                        <span>
-                          Instituição:{' '}
-                          <strong className="text-[#0F172A] dark:text-white">
-                            {activeBatch.identifiedAccount.bankName}
-                          </strong>
-                          {activeBatch.identifiedAccount.bankCode
-                            ? ` (Cód. ${activeBatch.identifiedAccount.bankCode})`
-                            : ''}
-                        </span>
-                      )}
-                      {activeBatch.identifiedAccount.bankIspb && (
-                        <span className="font-mono text-[11px]">
-                          ISPB {activeBatch.identifiedAccount.bankIspb}
-                        </span>
-                      )}
-                      {activeBatch.identifiedAccount.detectedStatementProfile && (
-                        <span className="text-[11px] font-medium">
-                          Perfil arquivo: {activeBatch.identifiedAccount.detectedStatementProfile}
-                        </span>
-                      )}
-                    </div>
-                    {(() => {
-                      const boundAcc = accounts.find(
-                        (a) =>
-                          a.id ===
-                          (activeBatch.confirmedAccountId || activeBatch.identifiedAccount.matchedAccountId)
-                      );
-                      const resolvedNature =
-                        activeBatch.confirmedEntityId || activeBatch.identifiedAccount.holderNature;
-                      const profileText =
-                        activeBatch.identifiedAccount.accountProfileLabel ||
-                        (resolvedNature === 'CNPJ'
-                          ? 'Pessoa Jurídica (Conta Empresarial)'
-                          : resolvedNature === 'CPF'
-                            ? 'Pessoa Física (Conta Pessoal)'
-                            : 'Titularidade a confirmar');
-                      return (
-                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 pt-1.5 text-[11px]">
-                          <div className="px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-white/5 border border-slate-200/80 dark:border-white/10">
-                            <span className="block text-[10px] text-slate-400">Instituição</span>
-                            <strong className="text-[#0F172A] dark:text-white truncate block">
-                              {activeBatch.identifiedAccount.bankName || 'A identificar'}
-                            </strong>
-                          </div>
-                          <div className="px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-white/5 border border-slate-200/80 dark:border-white/10">
-                            <span className="block text-[10px] text-slate-400">Perfil</span>
-                            <strong className="text-[#0F172A] dark:text-white truncate block">
-                              {profileText}
-                            </strong>
-                            {activeBatch.identifiedAccount.companyName && (
-                              <span className="block text-[10px] text-slate-500 truncate">
-                                {activeBatch.identifiedAccount.companyName}
-                              </span>
-                            )}
-                          </div>
-                          <div className="px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-white/5 border border-slate-200/80 dark:border-white/10">
-                            <span className="block text-[10px] text-slate-400">Titularidade</span>
-                            <strong className="text-[#0F172A] dark:text-white truncate block">
-                              {resolvedNature || 'Não identificada'}
-                              {activeBatch.identifiedAccount.maskedDocument
-                                ? ` · ${activeBatch.identifiedAccount.maskedDocument}`
+                    {/* Collapsible account detection details & binding selects on mobile */}
+                    <CollapsibleSection
+                      variant="plain"
+                      storageKey="ext_review_account"
+                      title="Detalhes da instituição e vínculo"
+                      mobileTitle="Conta e vínculo"
+                      summaryText={activeBatch.identifiedAccount.bankName || 'A identificar'}
+                      defaultCollapsedOnMobile
+                    >
+                      <div className="space-y-3">
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#64748B] dark:text-slate-300">
+                          {activeBatch.identifiedAccount.bankName && (
+                            <span>
+                              Instituição:{' '}
+                              <strong className="text-[#0F172A] dark:text-white">
+                                {activeBatch.identifiedAccount.bankName}
+                              </strong>
+                              {activeBatch.identifiedAccount.bankCode
+                                ? ` (Cód. ${activeBatch.identifiedAccount.bankCode})`
                                 : ''}
-                            </strong>
+                            </span>
+                          )}
+                          {activeBatch.identifiedAccount.bankIspb && (
+                            <span className="font-mono text-[11px]">
+                              ISPB {activeBatch.identifiedAccount.bankIspb}
+                            </span>
+                          )}
+                          {activeBatch.identifiedAccount.detectedStatementProfile && (
+                            <span className="text-[11px] font-medium">
+                              Perfil arquivo: {activeBatch.identifiedAccount.detectedStatementProfile}
+                            </span>
+                          )}
+                        </div>
+                        {(() => {
+                          const boundAcc = accounts.find(
+                            (a) =>
+                              a.id ===
+                              (activeBatch.confirmedAccountId || activeBatch.identifiedAccount.matchedAccountId)
+                          );
+                          const resolvedNature =
+                            activeBatch.confirmedEntityId || activeBatch.identifiedAccount.holderNature;
+                          const profileText =
+                            activeBatch.identifiedAccount.accountProfileLabel ||
+                            (resolvedNature === 'CNPJ'
+                              ? 'Pessoa Jurídica (Conta Empresarial)'
+                              : resolvedNature === 'CPF'
+                                ? 'Pessoa Física (Conta Pessoal)'
+                                : 'Titularidade a confirmar');
+                          return (
+                            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-[11px]">
+                              <div className="px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-white/5 border border-slate-200/80 dark:border-white/10">
+                                <span className="block text-[10px] text-slate-400">Instituição</span>
+                                <strong className="text-[#0F172A] dark:text-white truncate block">
+                                  {activeBatch.identifiedAccount.bankName || 'A identificar'}
+                                </strong>
+                              </div>
+                              <div className="px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-white/5 border border-slate-200/80 dark:border-white/10">
+                                <span className="block text-[10px] text-slate-400">Perfil</span>
+                                <strong className="text-[#0F172A] dark:text-white truncate block">
+                                  {profileText}
+                                </strong>
+                                {activeBatch.identifiedAccount.companyName && (
+                                  <span className="block text-[10px] text-slate-500 truncate">
+                                    {activeBatch.identifiedAccount.companyName}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-white/5 border border-slate-200/80 dark:border-white/10">
+                                <span className="block text-[10px] text-slate-400">Titularidade</span>
+                                <strong className="text-[#0F172A] dark:text-white truncate block">
+                                  {resolvedNature || 'Não identificada'}
+                                  {activeBatch.identifiedAccount.maskedDocument
+                                    ? ` · ${activeBatch.identifiedAccount.maskedDocument}`
+                                    : ''}
+                                </strong>
+                              </div>
+                              <div className="px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-white/5 border border-slate-200/80 dark:border-white/10">
+                                <span className="block text-[10px] text-slate-400">Agência</span>
+                                <strong className="text-[#0F172A] dark:text-white font-mono">
+                                  {activeBatch.identifiedAccount.agency || 'Não informada'}
+                                </strong>
+                              </div>
+                              <div className="px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-white/5 border border-slate-200/80 dark:border-white/10">
+                                <span className="block text-[10px] text-slate-400">Conta</span>
+                                <strong className="text-[#0F172A] dark:text-white font-mono">
+                                  {activeBatch.identifiedAccount.maskedAccountNumber || 'Não informada'}
+                                </strong>
+                              </div>
+                              <div className="px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-white/5 border border-slate-200/80 dark:border-white/10">
+                                <span className="block text-[10px] text-slate-400">Conta cadastrada</span>
+                                <strong className="text-[#0F172A] dark:text-white truncate block">
+                                  {boundAcc
+                                    ? `${boundAcc.institutionName} · ${boundAcc.accountName}`
+                                    : 'Confirmar vínculo'}
+                                </strong>
+                              </div>
+                            </div>
+                          );
+                        })()}
+                        <p className="text-xs text-[#64748B] dark:text-slate-400">
+                          {activeBatch.identifiedAccount.confirmationReason ||
+                            'Confirme a instituição, conta de destino e titularidade CPF/CNPJ antes de aprovar.'}
+                        </p>
+
+                        {/* Institution / Account / Card / Entity Binding Row (Allows manual override, never auto-creates account) */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs pt-2 border-t border-slate-100 dark:border-white/10">
+                          <div>
+                            <label className="block font-semibold text-[#64748B] dark:text-slate-400 mb-1">
+                              Instituição (pré-preenchida / ajuste manual)
+                            </label>
+                            <select
+                              aria-label="Instituição identificada do extrato"
+                              value={
+                                activeBatch.confirmedInstitutionId ||
+                                activeBatch.identifiedAccount.institutionId ||
+                                ''
+                              }
+                              onChange={(e) => handleBindBatchInstitution(e.target.value)}
+                              className="w-full border border-[#E2E8F0] dark:border-white/15 rounded-xl px-3 py-2 bg-white dark:bg-[#0B1252] min-h-10"
+                            >
+                              <option value="">Selecionar instituição...</option>
+                              {institutions.map((inst) => (
+                                <option key={inst.id} value={inst.id}>
+                                  {inst.commercialName}
+                                  {inst.code ? ` (${inst.code})` : ''} ·{' '}
+                                  {inst.category === 'BANCO_FISICO'
+                                    ? 'Físico'
+                                    : inst.category === 'BANCO_DIGITAL'
+                                      ? 'Digital'
+                                      : inst.category}
+                                </option>
+                              ))}
+                            </select>
                           </div>
-                          <div className="px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-white/5 border border-slate-200/80 dark:border-white/10">
-                            <span className="block text-[10px] text-slate-400">Agência</span>
-                            <strong className="text-[#0F172A] dark:text-white font-mono">
-                              {activeBatch.identifiedAccount.agency || 'Não informada'}
-                            </strong>
+
+                          <div>
+                            <label className="block font-semibold text-[#64748B] dark:text-slate-400 mb-1">
+                              Conta vinculada ({activeBatch.identifiedAccount.maskedAccountNumber || 'selecione'})
+                            </label>
+                            <div className="flex gap-1.5">
+                              <select
+                                value={activeBatch.confirmedAccountId || ''}
+                                onChange={(e) => handleBindBatchAccount(e.target.value)}
+                                className="flex-1 border border-[#E2E8F0] dark:border-white/15 rounded-xl px-3 py-2 bg-white dark:bg-[#0B1252] min-h-10"
+                              >
+                                <option value="">Selecionar conta cadastrada...</option>
+                                {activeAccounts.map((a) => (
+                                  <option key={a.id} value={a.id}>
+                                    {a.institutionName} · {a.accountName} ({a.entityId})
+                                  </option>
+                                ))}
+                              </select>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setNewAccName(activeBatch.identifiedAccount.accountType || 'Conta Extrato');
+                                  setNewAccEntity(activeBatch.confirmedEntityId || 'CPF');
+                                  setCreateAccountPromptOpen(true);
+                                }}
+                                className="px-2.5 rounded-xl border border-[#059669] text-[#059669] dark:text-[#10B981] font-bold hover:bg-[#059669]/10 cursor-pointer shrink-0"
+                                title="Cadastrar nova conta com confirmação"
+                              >
+                                + Nova
+                              </button>
+                            </div>
                           </div>
-                          <div className="px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-white/5 border border-slate-200/80 dark:border-white/10">
-                            <span className="block text-[10px] text-slate-400">Conta</span>
-                            <strong className="text-[#0F172A] dark:text-white font-mono">
-                              {activeBatch.identifiedAccount.maskedAccountNumber || 'Não informada'}
-                            </strong>
+
+                          <div>
+                            <label className="block font-semibold text-[#64748B] dark:text-slate-400 mb-1">
+                              Ou Cartão de Crédito (quando fatura)
+                            </label>
+                            <select
+                              value={activeBatch.confirmedCardId || ''}
+                              onChange={(e) => handleBindBatchCard(e.target.value)}
+                              className="w-full border border-[#E2E8F0] dark:border-white/15 rounded-xl px-3 py-2 bg-white dark:bg-[#0B1252] min-h-10"
+                            >
+                              <option value="">Nenhum cartão selecionado</option>
+                              {creditCards.map((c) => (
+                                <option key={c.id} value={c.id}>
+                                  {c.cardName} ({c.institutionName} •••• {c.last4}) · {c.entityId}
+                                </option>
+                              ))}
+                            </select>
                           </div>
-                          <div className="px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-white/5 border border-slate-200/80 dark:border-white/10">
-                            <span className="block text-[10px] text-slate-400">Conta cadastrada</span>
-                            <strong className="text-[#0F172A] dark:text-white truncate block">
-                              {boundAcc
-                                ? `${boundAcc.institutionName} · ${boundAcc.accountName}`
-                                : 'Confirmar vínculo'}
-                            </strong>
+
+                          <div>
+                            <label className="block font-semibold text-[#64748B] dark:text-slate-400 mb-1">
+                              Titularidade confirmada ({activeBatch.identifiedAccount.maskedDocument || 'Doc. não informado'})
+                            </label>
+                            <select
+                              value={activeBatch.confirmedEntityId || ''}
+                              onChange={(e) => {
+                                const ent = e.target.value as EntityId;
+                                updateActiveBatch((b) => ({
+                                  ...b,
+                                  confirmedEntityId: ent,
+                                  movements: b.movements.map((m) =>
+                                    m.reviewStatus === 'INTEGRADO' ? m : { ...m, entityId: ent }
+                                  ),
+                                }));
+                              }}
+                              className="w-full border border-[#E2E8F0] dark:border-white/15 rounded-xl px-3 py-2 bg-white dark:bg-[#0B1252] min-h-10"
+                            >
+                              <option value="">Confirmar CPF ou CNPJ...</option>
+                              <option value="CPF">Pessoa Física · CPF</option>
+                              <option value="CNPJ">Pessoa Jurídica · CNPJ</option>
+                            </select>
                           </div>
                         </div>
-                      );
-                    })()}
-                    <p className="text-xs text-[#64748B] dark:text-slate-400">
-                      {activeBatch.identifiedAccount.confirmationReason ||
-                        'Confirme a instituição, conta de destino e titularidade CPF/CNPJ antes de aprovar.'}
-                    </p>
+                      </div>
+                    </CollapsibleSection>
                   </div>
 
                   {batches.length > 1 && (
@@ -2208,112 +2356,6 @@ export const ExtractionsHubView: React.FC<ExtractionsHubViewProps> = ({
                       ))}
                     </select>
                   )}
-                </div>
-
-                {/* Institution / Account / Card / Entity Binding Row (Allows manual override, never auto-creates account) */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs pt-2 border-t border-slate-100 dark:border-white/10">
-                  <div>
-                    <label className="block font-semibold text-[#64748B] dark:text-slate-400 mb-1">
-                      Instituição (pré-preenchida / ajuste manual)
-                    </label>
-                    <select
-                      aria-label="Instituição identificada do extrato"
-                      value={
-                        activeBatch.confirmedInstitutionId ||
-                        activeBatch.identifiedAccount.institutionId ||
-                        ''
-                      }
-                      onChange={(e) => handleBindBatchInstitution(e.target.value)}
-                      className="w-full border border-[#E2E8F0] dark:border-white/15 rounded-xl px-3 py-2 bg-white dark:bg-[#0B1252] min-h-10"
-                    >
-                      <option value="">Selecionar instituição...</option>
-                      {institutions.map((inst) => (
-                        <option key={inst.id} value={inst.id}>
-                          {inst.commercialName}
-                          {inst.code ? ` (${inst.code})` : ''} ·{' '}
-                          {inst.category === 'BANCO_FISICO'
-                            ? 'Físico'
-                            : inst.category === 'BANCO_DIGITAL'
-                              ? 'Digital'
-                              : inst.category}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block font-semibold text-[#64748B] dark:text-slate-400 mb-1">
-                      Conta vinculada ({activeBatch.identifiedAccount.maskedAccountNumber || 'selecione'})
-                    </label>
-                    <div className="flex gap-1.5">
-                      <select
-                        value={activeBatch.confirmedAccountId || ''}
-                        onChange={(e) => handleBindBatchAccount(e.target.value)}
-                        className="flex-1 border border-[#E2E8F0] dark:border-white/15 rounded-xl px-3 py-2 bg-white dark:bg-[#0B1252] min-h-10"
-                      >
-                        <option value="">Selecionar conta cadastrada...</option>
-                        {activeAccounts.map((a) => (
-                          <option key={a.id} value={a.id}>
-                            {a.institutionName} · {a.accountName} ({a.entityId})
-                          </option>
-                        ))}
-                      </select>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setNewAccName(activeBatch.identifiedAccount.accountType || 'Conta Extrato');
-                          setNewAccEntity(activeBatch.confirmedEntityId || 'CPF');
-                          setCreateAccountPromptOpen(true);
-                        }}
-                        className="px-2.5 rounded-xl border border-[#059669] text-[#059669] dark:text-[#10B981] font-bold hover:bg-[#059669]/10 cursor-pointer shrink-0"
-                        title="Cadastrar nova conta com confirmação"
-                      >
-                        + Nova
-                      </button>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block font-semibold text-[#64748B] dark:text-slate-400 mb-1">
-                      Ou Cartão de Crédito (quando fatura)
-                    </label>
-                    <select
-                      value={activeBatch.confirmedCardId || ''}
-                      onChange={(e) => handleBindBatchCard(e.target.value)}
-                      className="w-full border border-[#E2E8F0] dark:border-white/15 rounded-xl px-3 py-2 bg-white dark:bg-[#0B1252] min-h-10"
-                    >
-                      <option value="">Nenhum cartão selecionado</option>
-                      {creditCards.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.cardName} ({c.institutionName} •••• {c.last4}) · {c.entityId}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block font-semibold text-[#64748B] dark:text-slate-400 mb-1">
-                      Titularidade confirmada ({activeBatch.identifiedAccount.maskedDocument || 'Doc. não informado'})
-                    </label>
-                    <select
-                      value={activeBatch.confirmedEntityId || ''}
-                      onChange={(e) => {
-                        const ent = e.target.value as EntityId;
-                        updateActiveBatch((b) => ({
-                          ...b,
-                          confirmedEntityId: ent,
-                          movements: b.movements.map((m) =>
-                            m.reviewStatus === 'INTEGRADO' ? m : { ...m, entityId: ent }
-                          ),
-                        }));
-                      }}
-                      className="w-full border border-[#E2E8F0] dark:border-white/15 rounded-xl px-3 py-2 bg-white dark:bg-[#0B1252] min-h-10"
-                    >
-                      <option value="">Confirmar CPF ou CNPJ...</option>
-                      <option value="CPF">Pessoa Física · CPF</option>
-                      <option value="CNPJ">Pessoa Jurídica · CNPJ</option>
-                    </select>
-                  </div>
                 </div>
 
                 {createAccountPromptOpen && (
@@ -2515,54 +2557,64 @@ export const ExtractionsHubView: React.FC<ExtractionsHubViewProps> = ({
               )}
 
               {/* Filters & Batch Actions */}
-              <div className="bg-white dark:bg-[#11185A] border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
-                  <input
-                    type="text"
-                    placeholder="Buscar descrição, favorecido ou ID..."
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
-                    className="border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 bg-slate-50 dark:bg-slate-800 min-h-10"
-                  />
-                  <select
-                    value={statusFilter}
-                    onChange={(e) => setStatusFilter(e.target.value)}
-                    aria-label="Filtrar por status"
-                    className="border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 bg-white dark:bg-slate-800 min-h-10"
-                  >
-                    <option value="ALL">Todos os status</option>
-                    <option value="PENDENTE">Pendentes</option>
-                    <option value="PRECISA_IDENTIFICACAO">Precisa de identificação</option>
-                    <option value="APROVADO">Aprovados</option>
-                    <option value="DUPLICIDADE">Duplicidade</option>
-                    <option value="INTEGRADO">Integrados</option>
-                    <option value="IGNORADO">Ignorados</option>
-                  </select>
-                  <select
-                    value={typeFilter}
-                    onChange={(e) => setTypeFilter(e.target.value)}
-                    aria-label="Filtrar por tipo de operação"
-                    className="border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 bg-white dark:bg-slate-800 min-h-10"
-                  >
-                    <option value="ALL">Todos os tipos econômicos</option>
-                    {ALL_MOVEMENT_TYPES.map((t) => (
-                      <option key={t} value={t}>
-                        {EXTRACTION_MOVEMENT_LABELS[t]}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={currencyFilter}
-                    onChange={(e) => setCurrencyFilter(e.target.value)}
-                    aria-label="Filtrar por moeda"
-                    className="border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 bg-white dark:bg-slate-800 min-h-10"
-                  >
-                    <option value="ALL">Todas as moedas</option>
-                    <option value="BRL">BRL</option>
-                    <option value="USD">USD</option>
-                    <option value="EUR">EUR</option>
-                  </select>
-                </div>
+              <div className="bg-white dark:bg-[#11185A] border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4 space-y-3">
+                <CollapsibleSection
+                  variant="plain"
+                  storageKey="ext_review_filters"
+                  title="Filtros da revisão"
+                  mobileTitle="Filtros"
+                  icon={<SlidersHorizontal size={15} />}
+                  summaryText={`${filteredMovements.length} itens`}
+                  defaultCollapsedOnMobile
+                >
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+                    <input
+                      type="text"
+                      placeholder="Buscar descrição, favorecido ou ID..."
+                      value={searchTerm}
+                      onChange={(e) => setSearchTerm(e.target.value)}
+                      className="border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 bg-slate-50 dark:bg-slate-800 min-h-10"
+                    />
+                    <select
+                      value={statusFilter}
+                      onChange={(e) => setStatusFilter(e.target.value)}
+                      aria-label="Filtrar por status"
+                      className="border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 bg-white dark:bg-slate-800 min-h-10"
+                    >
+                      <option value="ALL">Todos os status</option>
+                      <option value="PENDENTE">Pendentes</option>
+                      <option value="PRECISA_IDENTIFICACAO">Precisa de identificação</option>
+                      <option value="APROVADO">Aprovados</option>
+                      <option value="DUPLICIDADE">Duplicidade</option>
+                      <option value="INTEGRADO">Integrados</option>
+                      <option value="IGNORADO">Ignorados</option>
+                    </select>
+                    <select
+                      value={typeFilter}
+                      onChange={(e) => setTypeFilter(e.target.value)}
+                      aria-label="Filtrar por tipo de operação"
+                      className="border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 bg-white dark:bg-slate-800 min-h-10"
+                    >
+                      <option value="ALL">Todos os tipos econômicos</option>
+                      {ALL_MOVEMENT_TYPES.map((t) => (
+                        <option key={t} value={t}>
+                          {EXTRACTION_MOVEMENT_LABELS[t]}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={currencyFilter}
+                      onChange={(e) => setCurrencyFilter(e.target.value)}
+                      aria-label="Filtrar por moeda"
+                      className="border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 bg-white dark:bg-slate-800 min-h-10"
+                    >
+                      <option value="ALL">Todas as moedas</option>
+                      <option value="BRL">BRL</option>
+                      <option value="USD">USD</option>
+                      <option value="EUR">EUR</option>
+                    </select>
+                  </div>
+                </CollapsibleSection>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                   <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -2578,16 +2630,17 @@ export const ExtractionsHubView: React.FC<ExtractionsHubViewProps> = ({
                           .map((m) => m.id);
                         setSelectedMovementIds(new Set(selectable));
                       }}
-                      className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 font-bold cursor-pointer"
+                      className="min-h-9 px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 font-bold cursor-pointer"
                     >
-                      Selecionar inéditos pendentes
+                      <span className="sm:hidden">Selecionar inéditos</span>
+                      <span className="hidden sm:inline">Selecionar inéditos pendentes</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setSelectedMovementIds(new Set())}
-                      className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 font-semibold cursor-pointer"
+                      className="min-h-9 px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 font-semibold cursor-pointer"
                     >
-                      Limpar seleção
+                      Limpar
                     </button>
                   </div>
 
@@ -2595,40 +2648,41 @@ export const ExtractionsHubView: React.FC<ExtractionsHubViewProps> = ({
                     <button
                       type="button"
                       onClick={openManualMovementModal}
-                      className="min-h-10 px-3.5 rounded-xl border border-[#061E3E] dark:border-blue-400 text-[#061E3E] dark:text-blue-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                      className="min-h-10 px-3 rounded-xl border border-[#061E3E] dark:border-blue-400 text-[#061E3E] dark:text-blue-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                     >
-                      <Plus size={14} /> Inserir manual
+                      <Plus size={14} /> Manual
                     </button>
                     {sideBySidePreviewUrl && !showSideBySideInReview && (
                       <button
                         type="button"
                         onClick={() => setShowSideBySideInReview(true)}
-                        className="min-h-10 px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold cursor-pointer"
+                        className="min-h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold cursor-pointer"
                       >
-                        Ver documento
+                        Ver doc.
                       </button>
                     )}
                     <button
                       type="button"
                       disabled={selectedMovementIds.size === 0}
                       onClick={handleBatchApproveSelected}
-                      className="min-h-10 px-4 rounded-xl bg-[#061E3E] hover:bg-[#0F172A] disabled:opacity-40 text-white text-xs font-bold cursor-pointer"
+                      className="min-h-10 px-3.5 rounded-xl bg-[#061E3E] hover:bg-[#0F172A] disabled:opacity-40 text-white text-xs font-bold cursor-pointer"
                     >
-                      Aprovar selecionados ({selectedMovementIds.size})
+                      Aprovar ({selectedMovementIds.size})
                     </button>
                     <button
                       type="button"
                       disabled={approvedReadyCount === 0}
                       onClick={handleIntegrateApproved}
-                      className="min-h-10 px-4 rounded-xl bg-[#059669] hover:bg-[#059669]/90 disabled:opacity-40 text-white text-xs font-bold cursor-pointer"
+                      className="min-h-10 px-3.5 rounded-xl bg-[#059669] hover:bg-[#059669]/90 disabled:opacity-40 text-white text-xs font-bold cursor-pointer"
                     >
-                      Efetivar Aprovados no Sistema ({approvedReadyCount})
+                      <span className="sm:hidden">Efetivar ({approvedReadyCount})</span>
+                      <span className="hidden sm:inline">Efetivar Aprovados no Sistema ({approvedReadyCount})</span>
                     </button>
                   </div>
                 </div>
               </div>
 
-              {/* Movements List (Responsive Card Layout for 320px+, Clean Grid on Desktop) */}
+              {/* Movements List (Compact tap-to-expand on < md, full layout on md+) */}
               <div className="bg-white dark:bg-[#11185A] border border-slate-200 dark:border-slate-800 rounded-2xl divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
                 {filteredMovements.length === 0 ? (
                   <div className="p-6 text-center space-y-3 text-xs sm:text-sm text-slate-500">
@@ -2653,12 +2707,13 @@ export const ExtractionsHubView: React.FC<ExtractionsHubViewProps> = ({
                   filteredMovements.map((m) => {
                     const isIntegrated = m.reviewStatus === 'INTEGRADO';
                     const isSelected = selectedMovementIds.has(m.id);
+                    const isMovExpanded = expandedMovementId === m.id;
                     return (
                       <div
                         key={m.id}
-                        className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
+                        className="p-3 sm:p-4 flex flex-col md:flex-row md:items-center justify-between gap-2 md:gap-3 hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
                       >
-                        <div className="flex items-start gap-3 min-w-0 flex-1">
+                        <div className="flex items-start gap-2.5 sm:gap-3 min-w-0 flex-1">
                           <input
                             type="checkbox"
                             disabled={isIntegrated}
@@ -2673,200 +2728,250 @@ export const ExtractionsHubView: React.FC<ExtractionsHubViewProps> = ({
                             className="w-5 h-5 accent-[#059669] mt-0.5 shrink-0"
                           />
                           <div className="min-w-0 flex-1 space-y-1">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="font-bold text-xs sm:text-sm text-slate-900 dark:text-white break-words">
-                                {m.originalDescription}
-                              </span>
-                              <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-700 dark:text-slate-300">
-                                {EXTRACTION_MOVEMENT_LABELS[m.movementType]}
-                              </span>
-                              <span className="px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 text-[10px] font-bold">
-                                {m.suggestedCategory}
-                              </span>
-                              {m.reviewStatus === 'INTEGRADO' && (
-                                <span className="px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 text-[10px] font-bold">
-                                  Integrado
+                            {/* Compact always-visible header (clickable on mobile to expand details) */}
+                            <div className="flex items-center justify-between gap-2">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedMovementId((prev) => (prev === m.id ? null : m.id))
+                                }
+                                aria-expanded={isMovExpanded}
+                                className="min-w-0 flex-1 text-left md:cursor-default cursor-pointer"
+                              >
+                                <div className="font-bold text-xs sm:text-sm text-slate-900 dark:text-white truncate md:whitespace-normal">
+                                  {m.originalDescription}
+                                </div>
+                                <div className="text-[11px] text-slate-500 dark:text-slate-400 md:hidden truncate">
+                                  {formatDateBR(m.date).slice(0, 5)} · {m.suggestedCategory} ·{' '}
+                                  {m.reviewStatus === 'INTEGRADO'
+                                    ? 'Integrado'
+                                    : m.reviewStatus === 'APROVADO'
+                                      ? 'Aprovado'
+                                      : m.reviewStatus === 'IGNORADO'
+                                        ? 'Ignorado'
+                                        : 'Pendente'}
+                                </div>
+                              </button>
+                              <div className="flex items-center gap-1.5 md:hidden shrink-0">
+                                <span
+                                  className={`font-money text-xs font-extrabold ${
+                                    m.direction === 'INCOME' ? 'text-[#059669]' : 'text-[#DC3545]'
+                                  }`}
+                                >
+                                  {hideValues ? '' : m.direction === 'INCOME' ? '+ ' : '− '}
+                                  {m.currency === 'BRL'
+                                    ? formatarValor(m.amount, hideValues)
+                                    : `${m.currency} ${hideValues ? '•••••' : formatCurrencyBRL(m.amount)}`}
                                 </span>
-                              )}
-                              {m.reviewStatus === 'APROVADO' && (
-                                <span className="px-2 py-0.5 rounded bg-sky-100 dark:bg-sky-950 text-sky-800 dark:text-sky-300 text-[10px] font-bold">
-                                  Aprovado (aguard. efetivar)
-                                </span>
-                              )}
-                              {m.duplicateStatus !== 'INEDITA' && (
-                                <span className="px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 text-[10px] font-bold">
-                                  {m.duplicateStatus.replace(/_/g, ' ')}
-                                  {m.duplicateLayer && m.duplicateLayer !== 'NONE'
-                                    ? ` · ${m.duplicateLayer}`
-                                    : ''}
-                                </span>
-                              )}
-                              {m.syncState && m.syncState !== 'NEW' && (
-                                <span className="px-2 py-0.5 rounded bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 text-[10px] font-bold">
-                                  {m.syncState === 'UPDATED_SOURCE'
-                                    ? 'Atualizado na origem'
-                                    : m.syncState === 'EXISTING'
-                                      ? 'Existente'
-                                      : m.syncState === 'NEEDS_REVIEW'
-                                        ? 'Revisão'
-                                        : m.syncState === 'INVALID'
-                                          ? 'Inválido'
-                                          : 'Possível duplic.'}
-                                </span>
-                              )}
-                              {m.duplicateRelatedKind && (
-                                <span className="px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-[10px] font-bold">
-                                  {m.duplicateRelatedKind.replace(/_/g, ' ')}
-                                </span>
-                              )}
-                              {m.duplicateResolution && (
-                                <span className="px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
-                                  Decisão: {m.duplicateResolution.decision}
-                                </span>
-                              )}
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setExpandedMovementId((prev) => (prev === m.id ? null : m.id))
+                                  }
+                                  aria-label="Alternar detalhes"
+                                  className="w-8 h-8 grid place-items-center text-slate-400 cursor-pointer"
+                                >
+                                  <ChevronDown
+                                    size={15}
+                                    className={`transition-transform ${isMovExpanded ? 'rotate-180' : ''}`}
+                                  />
+                                </button>
+                              </div>
                             </div>
 
-                            <div className="text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap gap-x-3 gap-y-0.5">
-                              <span>{formatDateBR(m.date)}</span>
-                              {m.counterparty && <span>Contraparte: {m.counterparty}</span>}
-                              <span>Titular: {m.entityId || 'Pendente'}</span>
-                              {m.investmentMeta?.indexer && (
-                                <span>
-                                  Indexador: {m.investmentMeta.indexer}{' '}
-                                  {m.investmentMeta.indexerRateLabel || ''}
+                            <div className={`${isMovExpanded ? 'block' : 'hidden md:block'} space-y-1.5 pt-1 md:pt-0`}>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-700 dark:text-slate-300">
+                                  {EXTRACTION_MOVEMENT_LABELS[m.movementType]}
                                 </span>
-                              )}
-                              {m.cryptoMeta && (
-                                <span>
-                                  Cripto: {m.cryptoMeta.quantity} {m.cryptoMeta.assetSymbol}{' '}
-                                  {m.cryptoMeta.network ? `(${m.cryptoMeta.network})` : ''}
+                                <span className="px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 text-[10px] font-bold">
+                                  {m.suggestedCategory}
                                 </span>
-                              )}
-                              {m.cardMeta?.installmentTotal && (
-                                <span>
-                                  Parcela {m.cardMeta.installmentCurrent}/{m.cardMeta.installmentTotal}
-                                </span>
-                              )}
-                              {m.bankTransactionId && (
-                                <span className="font-mono">ID: {m.bankTransactionId}</span>
-                              )}
-                            </div>
-
-                            {/* Phase 6 Separated Confidence Breakdown & AI Rationale */}
-                            {m.confidenceBreakdown && (
-                              <div className="flex flex-wrap gap-1.5 text-[10px] text-slate-500 dark:text-slate-400">
-                                {m.confidenceBreakdown.ocr !== undefined && (
-                                  <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/5">
-                                    OCR {Math.round(m.confidenceBreakdown.ocr * 100)}%
+                                {m.reviewStatus === 'INTEGRADO' && (
+                                  <span className="px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 text-[10px] font-bold">
+                                    Integrado
                                   </span>
                                 )}
-                                <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/5">
-                                  Extração {Math.round(m.confidenceBreakdown.extraction * 100)}%
-                                </span>
-                                <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/5">
-                                  Banco {Math.round(m.confidenceBreakdown.bankDetection * 100)}%
-                                </span>
-                                <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/5">
-                                  Conta {Math.round(m.confidenceBreakdown.accountMatch * 100)}%
-                                </span>
-                                <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/5">
-                                  Classif. {Math.round(m.confidenceBreakdown.classification * 100)}%
-                                </span>
-                                <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/5">
-                                  Duplic. {Math.round(m.confidenceBreakdown.duplication * 100)}%
-                                </span>
+                                {m.reviewStatus === 'APROVADO' && (
+                                  <span className="px-2 py-0.5 rounded bg-sky-100 dark:bg-sky-950 text-sky-800 dark:text-sky-300 text-[10px] font-bold">
+                                    Aprovado (aguard. efetivar)
+                                  </span>
+                                )}
+                                {m.duplicateStatus !== 'INEDITA' && (
+                                  <span className="px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 text-[10px] font-bold">
+                                    {m.duplicateStatus.replace(/_/g, ' ')}
+                                    {m.duplicateLayer && m.duplicateLayer !== 'NONE'
+                                      ? ` · ${m.duplicateLayer}`
+                                      : ''}
+                                  </span>
+                                )}
+                                {m.syncState && m.syncState !== 'NEW' && (
+                                  <span className="px-2 py-0.5 rounded bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 text-[10px] font-bold">
+                                    {m.syncState === 'UPDATED_SOURCE'
+                                      ? 'Atualizado na origem'
+                                      : m.syncState === 'EXISTING'
+                                        ? 'Existente'
+                                        : m.syncState === 'NEEDS_REVIEW'
+                                          ? 'Revisão'
+                                          : m.syncState === 'INVALID'
+                                            ? 'Inválido'
+                                            : 'Possível duplic.'}
+                                  </span>
+                                )}
+                                {m.duplicateRelatedKind && (
+                                  <span className="px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-[10px] font-bold">
+                                    {m.duplicateRelatedKind.replace(/_/g, ' ')}
+                                  </span>
+                                )}
+                                {m.duplicateResolution && (
+                                  <span className="px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
+                                    Decisão: {m.duplicateResolution.decision}
+                                  </span>
+                                )}
                               </div>
-                            )}
 
-                            {m.classificationRationale && (
-                              <div className="text-[11px] text-slate-600 dark:text-slate-300 bg-slate-50/80 dark:bg-white/5 rounded-lg px-2.5 py-1.5 border border-slate-200/60 dark:border-white/10">
-                                <strong>Sugestão ({m.classificationRationale.ruleOrigin}):</strong>{' '}
-                                {m.classificationRationale.reason} ·{' '}
-                                <span className="text-slate-500 dark:text-slate-400">
-                                  Evidência: {m.classificationRationale.evidence}
-                                </span>
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap gap-x-3 gap-y-0.5">
+                                <span>{formatDateBR(m.date)}</span>
+                                {m.counterparty && <span>Contraparte: {m.counterparty}</span>}
+                                <span>Titular: {m.entityId || 'Pendente'}</span>
+                                {m.investmentMeta?.indexer && (
+                                  <span>
+                                    Indexador: {m.investmentMeta.indexer}{' '}
+                                    {m.investmentMeta.indexerRateLabel || ''}
+                                  </span>
+                                )}
+                                {m.cryptoMeta && (
+                                  <span>
+                                    Cripto: {m.cryptoMeta.quantity} {m.cryptoMeta.assetSymbol}{' '}
+                                    {m.cryptoMeta.network ? `(${m.cryptoMeta.network})` : ''}
+                                  </span>
+                                )}
+                                {m.cardMeta?.installmentTotal && (
+                                  <span>
+                                    Parcela {m.cardMeta.installmentCurrent}/{m.cardMeta.installmentTotal}
+                                  </span>
+                                )}
+                                {m.bankTransactionId && (
+                                  <span className="font-mono">ID: {m.bankTransactionId}</span>
+                                )}
                               </div>
-                            )}
 
-                            {m.updatedSourceDiff && m.updatedSourceDiff.length > 0 && (
-                              <div className="text-[11px] text-sky-700 dark:text-sky-300 font-semibold">
-                                Alteração na origem: {m.updatedSourceDiff.join(' | ')}
-                              </div>
-                            )}
-
-                            {m.duplicateMatchReason && (
-                              <div className="text-[11px] text-amber-700 dark:text-amber-300">
-                                {m.duplicateMatchReason}
-                              </div>
-                            )}
-                            {m.integrationError && (
-                              <div className="text-[11px] text-[#DC3545] font-semibold">
-                                Erro de integração: {m.integrationError}
-                              </div>
-                            )}
-
-                            {/* Explicit Duplicate / Suspect Resolution Actions */}
-                            {!isIntegrated &&
-                              (m.duplicateStatus === 'POSSIVEL_DUPLICIDADE' ||
-                                m.syncState === 'UPDATED_SOURCE') &&
-                              !m.duplicateResolution && (
-                                <div className="flex flex-wrap gap-1.5 pt-1">
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      handleApplyDuplicateDecision({
-                                        movementId: m.id,
-                                        decision: 'CONFIRM_DUPLICATE',
-                                      })
-                                    }
-                                    className="px-2 py-1 rounded bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300 text-[10px] font-bold cursor-pointer"
-                                  >
-                                    Confirmar duplicidade
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      handleApplyDuplicateDecision({
-                                        movementId: m.id,
-                                        decision: 'KEEP_BOTH',
-                                      })
-                                    }
-                                    className="px-2 py-1 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 text-[10px] font-bold cursor-pointer"
-                                  >
-                                    Manter ambos
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      handleApplyDuplicateDecision({
-                                        movementId: m.id,
-                                        decision: 'LINK_MOVEMENTS',
-                                      })
-                                    }
-                                    className="px-2 py-1 rounded bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300 text-[10px] font-bold cursor-pointer"
-                                  >
-                                    Vincular
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      handleApplyDuplicateDecision({
-                                        movementId: m.id,
-                                        decision: 'IGNORE_ALERT',
-                                      })
-                                    }
-                                    className="px-2 py-1 rounded bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-300 text-[10px] font-semibold cursor-pointer"
-                                  >
-                                    Ignorar alerta
-                                  </button>
+                              {/* Phase 6 Separated Confidence Breakdown & AI Rationale */}
+                              {m.confidenceBreakdown && (
+                                <div className="flex flex-wrap gap-1.5 text-[10px] text-slate-500 dark:text-slate-400">
+                                  {m.confidenceBreakdown.ocr !== undefined && (
+                                    <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/5">
+                                      OCR {Math.round(m.confidenceBreakdown.ocr * 100)}%
+                                    </span>
+                                  )}
+                                  <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/5">
+                                    Extração {Math.round(m.confidenceBreakdown.extraction * 100)}%
+                                  </span>
+                                  <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/5">
+                                    Banco {Math.round(m.confidenceBreakdown.bankDetection * 100)}%
+                                  </span>
+                                  <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/5">
+                                    Conta {Math.round(m.confidenceBreakdown.accountMatch * 100)}%
+                                  </span>
+                                  <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/5">
+                                    Classif. {Math.round(m.confidenceBreakdown.classification * 100)}%
+                                  </span>
+                                  <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/5">
+                                    Duplic. {Math.round(m.confidenceBreakdown.duplication * 100)}%
+                                  </span>
                                 </div>
                               )}
+
+                              {m.classificationRationale && (
+                                <div className="text-[11px] text-slate-600 dark:text-slate-300 bg-slate-50/80 dark:bg-white/5 rounded-lg px-2.5 py-1.5 border border-slate-200/60 dark:border-white/10">
+                                  <strong>Sugestão ({m.classificationRationale.ruleOrigin}):</strong>{' '}
+                                  {m.classificationRationale.reason} ·{' '}
+                                  <span className="text-slate-500 dark:text-slate-400">
+                                    Evidência: {m.classificationRationale.evidence}
+                                  </span>
+                                </div>
+                              )}
+
+                              {m.updatedSourceDiff && m.updatedSourceDiff.length > 0 && (
+                                <div className="text-[11px] text-sky-700 dark:text-sky-300 font-semibold">
+                                  Alteração na origem: {m.updatedSourceDiff.join(' | ')}
+                                </div>
+                              )}
+
+                              {m.duplicateMatchReason && (
+                                <div className="text-[11px] text-amber-700 dark:text-amber-300">
+                                  {m.duplicateMatchReason}
+                                </div>
+                              )}
+                              {m.integrationError && (
+                                <div className="text-[11px] text-[#DC3545] font-semibold">
+                                  Erro de integração: {m.integrationError}
+                                </div>
+                              )}
+
+                              {/* Explicit Duplicate / Suspect Resolution Actions */}
+                              {!isIntegrated &&
+                                (m.duplicateStatus === 'POSSIVEL_DUPLICIDADE' ||
+                                  m.syncState === 'UPDATED_SOURCE') &&
+                                !m.duplicateResolution && (
+                                  <div className="flex flex-wrap gap-1.5 pt-1">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleApplyDuplicateDecision({
+                                          movementId: m.id,
+                                          decision: 'CONFIRM_DUPLICATE',
+                                        })
+                                      }
+                                      className="px-2 py-1 rounded bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300 text-[10px] font-bold cursor-pointer"
+                                    >
+                                      Confirmar duplicidade
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleApplyDuplicateDecision({
+                                          movementId: m.id,
+                                          decision: 'KEEP_BOTH',
+                                        })
+                                      }
+                                      className="px-2 py-1 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 text-[10px] font-bold cursor-pointer"
+                                    >
+                                      Manter ambos
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleApplyDuplicateDecision({
+                                          movementId: m.id,
+                                          decision: 'LINK_MOVEMENTS',
+                                        })
+                                      }
+                                      className="px-2 py-1 rounded bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300 text-[10px] font-bold cursor-pointer"
+                                    >
+                                      Vincular
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleApplyDuplicateDecision({
+                                          movementId: m.id,
+                                          decision: 'IGNORE_ALERT',
+                                        })
+                                      }
+                                      className="px-2 py-1 rounded bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-300 text-[10px] font-semibold cursor-pointer"
+                                    >
+                                      Ignorar alerta
+                                    </button>
+                                  </div>
+                                )}
+                            </div>
                           </div>
                         </div>
 
-                        <div className="flex flex-wrap items-center justify-between md:justify-end gap-2 pl-8 md:pl-0 shrink-0">
+                        <div className={`${isMovExpanded ? 'flex' : 'hidden md:flex'} flex-wrap items-center justify-between md:justify-end gap-2 pl-7 md:pl-0 shrink-0`}>
                           <span
-                            className={`text-sm font-extrabold tabular-nums ${
+                            className={`hidden md:inline text-sm font-extrabold tabular-nums ${
                               m.direction === 'INCOME'
                                 ? 'text-[#059669]'
                                 : 'text-[#DC3545]'
@@ -2878,7 +2983,7 @@ export const ExtractionsHubView: React.FC<ExtractionsHubViewProps> = ({
                               : `${m.currency} ${hideValues ? '•••••' : formatCurrencyBRL(m.amount)}`}
                           </span>
 
-                          <div className="flex flex-wrap items-center gap-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             {!isIntegrated && (
                               <>
                                 <button
@@ -2887,14 +2992,14 @@ export const ExtractionsHubView: React.FC<ExtractionsHubViewProps> = ({
                                     setEditingMovement(m);
                                     setSaveRuleKeyword(m.originalDescription.slice(0, 24));
                                   }}
-                                  className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
+                                  className="min-h-10 md:min-h-0 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
                                 >
                                   Editar
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => handleUpdateMovementStatus(m.id, 'APROVADO')}
-                                  className="px-2.5 py-1.5 rounded-lg bg-[#059669] text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                                  className="min-h-10 md:min-h-0 px-2.5 py-1.5 rounded-lg bg-[#059669] text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
                                   title="Aceitar sugestão e aprovar"
                                 >
                                   <Check size={12} /> Aceitar
@@ -2902,7 +3007,7 @@ export const ExtractionsHubView: React.FC<ExtractionsHubViewProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => handleQuickCreateRuleFromMovement(m)}
-                                  className="px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"
+                                  className="min-h-10 md:min-h-0 px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"
                                   title="Criar regra recorrente com esta categoria"
                                 >
                                   + Regra
@@ -2910,7 +3015,7 @@ export const ExtractionsHubView: React.FC<ExtractionsHubViewProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => handleUpdateMovementStatus(m.id, 'IGNORADO')}
-                                  className="px-2 py-1.5 rounded-lg text-slate-400 hover:text-red-600 text-[11px] font-semibold cursor-pointer"
+                                  className="min-h-10 md:min-h-0 px-2 py-1.5 rounded-lg text-slate-400 hover:text-red-600 text-[11px] font-semibold cursor-pointer"
                                   title="Rejeitar / Ignorar movimentação"
                                 >
                                   <XCircle size={14} />
@@ -2934,7 +3039,7 @@ export const ExtractionsHubView: React.FC<ExtractionsHubViewProps> = ({
                                     'Origem extraída',
                                 })
                               }
-                              className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-[11px] font-bold text-[#061E3E] dark:text-slate-200 inline-flex items-center gap-1 cursor-pointer"
+                              className="min-h-10 md:min-h-0 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-[11px] font-bold text-[#061E3E] dark:text-slate-200 inline-flex items-center gap-1 cursor-pointer"
                             >
                               <Eye size={12} /> Rastrear
                             </button>
@@ -3142,11 +3247,21 @@ export const ExtractionsHubView: React.FC<ExtractionsHubViewProps> = ({
                 )}
               </div>
 
-              {/* Own-Account Transfers Matching */}
-              <div className="bg-white dark:bg-[#11185A] border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3">
-                <h4 className="text-sm font-bold text-[#061E3E] dark:text-white flex items-center gap-2">
-                  <Link2 size={16} className="text-[#059669]" /> Transferências entre contas próprias
-                </h4>
+              {/* Own-Account Transfers Matching (collapsible on mobile) */}
+              <CollapsibleSection
+                storageKey="ext_reconcile_transfers"
+                title="Transferências entre contas próprias"
+                mobileTitle="Transferências"
+                icon={<Link2 size={16} />}
+                summaryText={`${
+                  activeBatch.movements.filter(
+                    (m) =>
+                      m.movementType === 'TRANSFERENCIA' ||
+                      m.duplicateStatus === 'TRANSFERENCIA_PROPRIA'
+                  ).length
+                } item(ns)`}
+                defaultCollapsedOnMobile
+              >
                 {activeBatch.movements.filter(
                   (m) =>
                     m.movementType === 'TRANSFERENCIA' ||
@@ -3215,7 +3330,7 @@ export const ExtractionsHubView: React.FC<ExtractionsHubViewProps> = ({
                       ))}
                   </div>
                 )}
-              </div>
+              </CollapsibleSection>
             </>
           )}
         </div>
@@ -3424,100 +3539,101 @@ export const ExtractionsHubView: React.FC<ExtractionsHubViewProps> = ({
             )}
           </div>
 
-          {/* Reusable Classification Rules */}
-          <div className="bg-white dark:bg-[#11185A] border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-4">
-            <div>
-              <h3 className="text-sm font-bold text-[#061E3E] dark:text-white flex items-center gap-2">
-                <Tag size={16} className="text-[#059669]" /> Regras Aprendidas para Futuras Importações
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Regras criam sugestões explícitas considerando instituição, padrão e titularidade CPF/CNPJ — nunca aprovam automaticamente.
-              </p>
-            </div>
-
-            {onAddCategoryRule && (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (newRuleKw.trim().length < 2) return;
-                  onAddCategoryRule({ keyword: newRuleKw.trim(), category: newRuleCat });
-                  setNewRuleKw('');
-                }}
-                className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs items-end"
-              >
-                <div>
-                  <label className="block font-semibold text-slate-500 mb-1">Palavra-chave</label>
-                  <input
-                    type="text"
-                    value={newRuleKw}
-                    onChange={(e) => setNewRuleKw(e.target.value)}
-                    placeholder="Ex.: Uber, Mercado, Enel..."
-                    className="w-full border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 bg-white dark:bg-slate-800 min-h-10"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-500 mb-1">Categoria sugerida</label>
-                  <select
-                    value={newRuleCat}
-                    onChange={(e) => setNewRuleCat(e.target.value)}
-                    className="w-full border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 bg-white dark:bg-slate-800 min-h-10"
-                  >
-                    {APP_CATEGORIES.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <button
-                  type="submit"
-                  className="min-h-10 px-4 rounded-xl bg-[#061E3E] text-white font-bold cursor-pointer"
+          {/* Reusable Classification Rules (collapsible on mobile) */}
+          <CollapsibleSection
+            storageKey="ext_history_rules"
+            title="Regras Aprendidas para Futuras Importações"
+            mobileTitle="Regras aprendidas"
+            subtitle="Regras criam sugestões explícitas considerando instituição, padrão e titularidade CPF/CNPJ — nunca aprovam automaticamente."
+            icon={<Tag size={16} />}
+            summaryText={`${extractionRules.length + categoryRules.length} regras`}
+            defaultCollapsedOnMobile
+          >
+            <div className="space-y-4">
+              {onAddCategoryRule && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (newRuleKw.trim().length < 2) return;
+                    onAddCategoryRule({ keyword: newRuleKw.trim(), category: newRuleCat });
+                    setNewRuleKw('');
+                  }}
+                  className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs items-end"
                 >
-                  Adicionar regra
-                </button>
-              </form>
-            )}
-
-            <div className="flex flex-wrap gap-2">
-              {extractionRules.map((r) => (
-                <span
-                  key={r.id}
-                  className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
-                >
-                  <strong className="font-mono">&quot;{r.keyword}&quot;</strong>
-                  <span>→ {r.category}</span>
-                  {r.entityId && <span className="text-[10px] font-bold">({r.entityId})</span>}
+                  <div>
+                    <label className="block font-semibold text-slate-500 mb-1">Palavra-chave</label>
+                    <input
+                      type="text"
+                      value={newRuleKw}
+                      onChange={(e) => setNewRuleKw(e.target.value)}
+                      placeholder="Ex.: Uber, Mercado, Enel..."
+                      className="w-full border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 bg-white dark:bg-slate-800 min-h-10"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-500 mb-1">Categoria sugerida</label>
+                    <select
+                      value={newRuleCat}
+                      onChange={(e) => setNewRuleCat(e.target.value)}
+                      className="w-full border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 bg-white dark:bg-slate-800 min-h-10"
+                    >
+                      {APP_CATEGORIES.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                   <button
-                    type="button"
-                    onClick={() => onDeleteExtractionRule(r.id)}
-                    aria-label={`Remover regra ${r.keyword}`}
-                    className="text-slate-400 hover:text-red-600 cursor-pointer"
+                    type="submit"
+                    className="min-h-10 px-4 rounded-xl bg-[#061E3E] text-white font-bold cursor-pointer"
                   >
-                    <Trash2 size={13} />
+                    Adicionar regra
                   </button>
-                </span>
-              ))}
-              {categoryRules.map((r) => (
-                <span
-                  key={r.id}
-                  className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
-                >
-                  <strong className="font-mono">&quot;{r.keyword}&quot;</strong>
-                  <span>→ {r.category}</span>
-                  {onDeleteCategoryRule && (
+                </form>
+              )}
+
+              <div className="flex flex-wrap gap-2">
+                {extractionRules.map((r) => (
+                  <span
+                    key={r.id}
+                    className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
+                  >
+                    <strong className="font-mono">&quot;{r.keyword}&quot;</strong>
+                    <span>→ {r.category}</span>
+                    {r.entityId && <span className="text-[10px] font-bold">({r.entityId})</span>}
                     <button
                       type="button"
-                      onClick={() => onDeleteCategoryRule(r.id)}
+                      onClick={() => onDeleteExtractionRule(r.id)}
                       aria-label={`Remover regra ${r.keyword}`}
                       className="text-slate-400 hover:text-red-600 cursor-pointer"
                     >
                       <Trash2 size={13} />
                     </button>
-                  )}
-                </span>
-              ))}
+                  </span>
+                ))}
+                {categoryRules.map((r) => (
+                  <span
+                    key={r.id}
+                    className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
+                  >
+                    <strong className="font-mono">&quot;{r.keyword}&quot;</strong>
+                    <span>→ {r.category}</span>
+                    {onDeleteCategoryRule && (
+                      <button
+                        type="button"
+                        onClick={() => onDeleteCategoryRule(r.id)}
+                        aria-label={`Remover regra ${r.keyword}`}
+                        className="text-slate-400 hover:text-red-600 cursor-pointer"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    )}
+                  </span>
+                ))}
+              </div>
             </div>
-          </div>
+          </CollapsibleSection>
         </div>
       )}
 

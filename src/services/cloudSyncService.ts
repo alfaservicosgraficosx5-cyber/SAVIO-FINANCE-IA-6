@@ -815,7 +815,12 @@ async function commitSingleOp(op: BatchWriteOp): Promise<void> {
               : typeof v,
         ])
       );
-      console.error('Firestore write rejected payload shape:', op.path.join('/'), fieldMeta);
+      const errObj = err as { code?: string; message?: string };
+      console.error('Firestore write rejected payload shape:', op.path.join('/'), {
+        code: errObj?.code || 'unknown',
+        message: errObj?.message || String(err),
+        fields: fieldMeta,
+      });
     }
     handleFirestoreError(
       err,

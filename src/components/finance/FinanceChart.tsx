@@ -1,4 +1,5 @@
 import React from 'react';
+import { ChevronDown } from 'lucide-react';
 import {
   ResponsiveContainer,
   BarChart,
@@ -18,6 +19,7 @@ import {
 } from 'recharts';
 import { usePrivacy } from '../../contexts/PrivacyContext';
 import { formatarValor } from '../../utils/formatters';
+import { usePersistedCollapse } from '../../hooks/usePersistedCollapse';
 
 export interface ChartSeriesConfig {
   dataKey: string;
@@ -28,6 +30,7 @@ export interface ChartSeriesConfig {
 
 interface FinanceChartProps {
   title: string;
+  mobileTitle?: string;
   subtitle?: string;
   variant: 'bar' | 'line' | 'area' | 'donut';
   data: Array<Record<string, unknown>>;
@@ -40,6 +43,9 @@ interface FinanceChartProps {
   emptyMessage?: string;
   onSliceClick?: (entry: Record<string, unknown>) => void;
   action?: React.ReactNode;
+  collapsible?: boolean;
+  storageKey?: string;
+  defaultCollapsedOnMobile?: boolean;
 }
 
 const DEFAULT_COLORS = [
@@ -54,6 +60,7 @@ const DEFAULT_COLORS = [
 
 export const FinanceChart: React.FC<FinanceChartProps> = ({
   title,
+  mobileTitle,
   subtitle,
   variant,
   data,
@@ -66,8 +73,16 @@ export const FinanceChart: React.FC<FinanceChartProps> = ({
   emptyMessage = 'Sem dados suficientes no período selecionado.',
   onSliceClick,
   action,
+  collapsible = true,
+  storageKey,
+  defaultCollapsedOnMobile = true,
 }) => {
   const { hideValues } = usePrivacy();
+  const resolvedKey = storageKey || `chart_${title.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
+  const { isCollapsed, isExpanded, toggle } = usePersistedCollapse(resolvedKey, {
+    defaultCollapsedOnMobile: collapsible && defaultCollapsedOnMobile,
+  });
+
   const isDark =
     typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
 
@@ -94,30 +109,67 @@ export const FinanceChart: React.FC<FinanceChartProps> = ({
     return `${num.toLocaleString('pt-BR', { maximumFractionDigits: 0 })}`;
   };
 
+  const renderHeading = () =>
+    mobileTitle ? (
+      <>
+        <span className="hidden sm:inline">{title}</span>
+        <span className="sm:hidden">{mobileTitle}</span>
+      </>
+    ) : (
+      title
+    );
+
   return (
     <div className="sf-card p-3.5 sm:p-5 space-y-3 min-w-0 overflow-hidden">
-      <div className="flex flex-wrap items-start justify-between gap-2 min-w-0">
-        <div className="min-w-0">
-          <h3 className="font-display text-sm sm:text-base font-bold text-[#0F172A] dark:text-white">
-            {title}
-          </h3>
-          {subtitle && (
-            <p className="font-sans text-xs text-[#64748B] dark:text-slate-300 mt-0.5 leading-snug">
-              {subtitle}
-            </p>
-          )}
-        </div>
-        {action}
+      <div className="flex items-center justify-between gap-2 min-w-0">
+        {collapsible ? (
+          <button
+            type="button"
+            onClick={toggle}
+            aria-expanded={isExpanded}
+            className="flex-1 min-w-0 min-h-[44px] sm:min-h-8 flex items-center justify-between gap-2 text-left cursor-pointer"
+          >
+            <div className="min-w-0 flex-1">
+              <h3 className="font-display text-sm sm:text-base font-bold text-[#0F172A] dark:text-white truncate">
+                {renderHeading()}
+              </h3>
+              {subtitle && (
+                <p className="hidden sm:block font-sans text-xs text-[#64748B] dark:text-slate-300 mt-0.5 leading-snug">
+                  {subtitle}
+                </p>
+              )}
+            </div>
+            <span className="w-7 h-7 rounded-lg bg-[#F1F5F9] dark:bg-white/10 text-[#475569] dark:text-slate-300 grid place-items-center shrink-0">
+              <ChevronDown
+                size={15}
+                className={`transition-transform duration-150 ${isCollapsed ? '' : 'rotate-180'}`}
+              />
+            </span>
+          </button>
+        ) : (
+          <div className="min-w-0 flex-1">
+            <h3 className="font-display text-sm sm:text-base font-bold text-[#0F172A] dark:text-white">
+              {renderHeading()}
+            </h3>
+            {subtitle && (
+              <p className="hidden sm:block font-sans text-xs text-[#64748B] dark:text-slate-300 mt-0.5 leading-snug">
+                {subtitle}
+              </p>
+            )}
+          </div>
+        )}
+        {action && <div className="shrink-0">{action}</div>}
       </div>
 
-      {data.length === 0 ? (
-        <div
-          style={{ height: Math.min(height, 180) }}
-          className="flex items-center justify-center rounded-xl border border-dashed border-[#E2E8F0] dark:border-white/15 text-xs text-[#64748B] dark:text-slate-300 px-4 text-center"
-        >
-          {emptyMessage}
-        </div>
-      ) : variant === 'donut' ? (
+      {(!collapsible || isExpanded) && (
+        data.length === 0 ? (
+          <div
+            style={{ height: Math.min(height, 160) }}
+            className="flex items-center justify-center rounded-xl border border-dashed border-[#E2E8F0] dark:border-white/15 text-xs text-[#64748B] dark:text-slate-300 px-4 text-center"
+          >
+            {emptyMessage}
+          </div>
+        ) : variant === 'donut' ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center min-w-0">
           <div className="w-full min-w-0 h-[180px] sm:h-[210px]">
             <ResponsiveContainer width="100%" height="100%">
@@ -188,13 +240,13 @@ export const FinanceChart: React.FC<FinanceChartProps> = ({
           </div>
         </div>
       ) : (
-        <div style={{ height }} className="w-full min-w-0">
+        <div style={{ height: Math.max(185, Math.min(height, 260)) }} className="w-full min-w-0">
           <ResponsiveContainer width="100%" height="100%">
             {variant === 'bar' ? (
-              <BarChart data={data} margin={{ top: 8, right: 6, left: -10, bottom: 2 }}>
+              <BarChart data={data} margin={{ top: 8, right: 6, left: -12, bottom: 2 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
-                <XAxis dataKey={xKey} tick={{ fill: tickColor, fontSize: 11 }} tickLine={false} />
-                <YAxis tick={{ fill: tickColor, fontSize: 11 }} tickLine={false} width={52} tickFormatter={yAxisFmt} />
+                <XAxis dataKey={xKey} tick={{ fill: tickColor, fontSize: 10 }} tickLine={false} minTickGap={10} />
+                <YAxis tick={{ fill: tickColor, fontSize: 10 }} tickLine={false} width={46} tickFormatter={yAxisFmt} />
                 <Tooltip
                   contentStyle={tooltipStyle}
                   formatter={(value: unknown, name: unknown) => [
@@ -217,10 +269,10 @@ export const FinanceChart: React.FC<FinanceChartProps> = ({
                 ))}
               </BarChart>
             ) : variant === 'area' ? (
-              <AreaChart data={data} margin={{ top: 8, right: 6, left: -10, bottom: 2 }}>
+              <AreaChart data={data} margin={{ top: 8, right: 6, left: -12, bottom: 2 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
-                <XAxis dataKey={xKey} tick={{ fill: tickColor, fontSize: 11 }} tickLine={false} />
-                <YAxis tick={{ fill: tickColor, fontSize: 11 }} tickLine={false} width={52} tickFormatter={yAxisFmt} />
+                <XAxis dataKey={xKey} tick={{ fill: tickColor, fontSize: 10 }} tickLine={false} minTickGap={10} />
+                <YAxis tick={{ fill: tickColor, fontSize: 10 }} tickLine={false} width={46} tickFormatter={yAxisFmt} />
                 <Tooltip
                   contentStyle={tooltipStyle}
                   formatter={(value: unknown, name: unknown) => [
@@ -243,10 +295,10 @@ export const FinanceChart: React.FC<FinanceChartProps> = ({
                 ))}
               </AreaChart>
             ) : (
-              <LineChart data={data} margin={{ top: 8, right: 6, left: -10, bottom: 2 }}>
+              <LineChart data={data} margin={{ top: 8, right: 6, left: -12, bottom: 2 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
-                <XAxis dataKey={xKey} tick={{ fill: tickColor, fontSize: 11 }} tickLine={false} />
-                <YAxis tick={{ fill: tickColor, fontSize: 11 }} tickLine={false} width={52} tickFormatter={yAxisFmt} />
+                <XAxis dataKey={xKey} tick={{ fill: tickColor, fontSize: 10 }} tickLine={false} minTickGap={10} />
+                <YAxis tick={{ fill: tickColor, fontSize: 10 }} tickLine={false} width={46} tickFormatter={yAxisFmt} />
                 <Tooltip
                   contentStyle={tooltipStyle}
                   formatter={(value: unknown, name: unknown) => [
@@ -270,7 +322,7 @@ export const FinanceChart: React.FC<FinanceChartProps> = ({
             )}
           </ResponsiveContainer>
         </div>
-      )}
+      ))}
     </div>
   );
 };

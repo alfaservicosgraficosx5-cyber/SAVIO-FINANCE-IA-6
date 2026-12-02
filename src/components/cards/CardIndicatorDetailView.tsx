@@ -7,6 +7,7 @@ import {
   ChevronRight,
   CreditCard as CreditCardIcon,
   Layers,
+  Pencil,
   ReceiptText,
   Search,
   Wallet,
@@ -17,6 +18,8 @@ import { usePrivacy } from '../../contexts/PrivacyContext';
 import { formatDateBR } from '../../utils/dateUtils';
 import { formatarValor } from '../../utils/formatters';
 import { BankLogo } from '../BankLogo';
+import { CollapsibleSection } from '../ui/CollapsibleSection';
+import { usePersistedCollapse } from '../../hooks/usePersistedCollapse';
 import type { FinanceFilters } from '../../domain/finance/FinanceConsolidationService';
 import {
   addMonthsToYm,
@@ -94,6 +97,18 @@ export const CardIndicatorDetailView: React.FC<CardIndicatorDetailViewProps> = (
   >(indicator === 'compras-parceladas' ? 'amount-desc' : 'date-desc');
   const [targetCycleYm, setTargetCycleYm] = useState<string | undefined>(initialCycleYm);
   const [expandedPlanKeys, setExpandedPlanKeys] = useState<Record<string, boolean>>({});
+  const [expandedItemIds, setExpandedItemIds] = useState<Record<string, boolean>>({});
+  const {
+    isCollapsed: filtersCollapsed,
+    isExpanded: filtersExpanded,
+    toggle: toggleFiltersCollapsed,
+  } = usePersistedCollapse(`card_detail_filters_${indicator}`, {
+    defaultCollapsedOnMobile: true,
+  });
+
+  const toggleItemExpanded = (id: string) => {
+    setExpandedItemIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
 
   const emitFinanceFilters = (patch: {
     search?: string;
@@ -547,29 +562,35 @@ export const CardIndicatorDetailView: React.FC<CardIndicatorDetailViewProps> = (
 
           {nextInvoiceDetail.merchantBreakdown.length > 0 && (
             <div className="pt-2 border-t border-[#E2E8F0] dark:border-white/10">
-              <div className="text-xs font-bold text-[#0F172A] dark:text-white mb-2">
-                Estabelecimentos responsáveis pelo valor previsto
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                {nextInvoiceDetail.merchantBreakdown.slice(0, 6).map((m) => (
-                  <div
-                    key={m.merchant}
-                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-[#E2E8F0] dark:border-white/10 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <div className="font-semibold text-[#0F172A] dark:text-white truncate">
-                        {m.merchant}
+              <CollapsibleSection
+                storageKey={`card_detail_merchants_${card.id}`}
+                title="Estabelecimentos responsáveis pelo valor previsto"
+                mobileTitle="Principais lojas"
+                summaryText={`${nextInvoiceDetail.merchantBreakdown.length} lojas`}
+                defaultCollapsedOnMobile={true}
+                variant="plain"
+              >
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                  {nextInvoiceDetail.merchantBreakdown.slice(0, 6).map((m) => (
+                    <div
+                      key={m.merchant}
+                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-[#E2E8F0] dark:border-white/10 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold text-[#0F172A] dark:text-white truncate">
+                          {m.merchant}
+                        </div>
+                        <div className="text-[11px] text-[#64748B] dark:text-slate-400">
+                          {m.count} lançamento(s) · {m.percentage.toFixed(1)}%
+                        </div>
                       </div>
-                      <div className="text-[11px] text-[#64748B] dark:text-slate-400">
-                        {m.count} lançamento(s) · {m.percentage.toFixed(1)}%
-                      </div>
+                      <strong className="font-money font-bold text-[#0F172A] dark:text-white shrink-0">
+                        {formatarValor(m.totalAmount, hideValues)}
+                      </strong>
                     </div>
-                    <strong className="font-money font-bold text-[#0F172A] dark:text-white shrink-0">
-                      {formatarValor(m.totalAmount, hideValues)}
-                    </strong>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              </CollapsibleSection>
             </div>
           )}
         </div>
@@ -577,34 +598,35 @@ export const CardIndicatorDetailView: React.FC<CardIndicatorDetailViewProps> = (
 
       {/* SCREEN 3 SUMMARY: COMPRAS À VISTA */}
       {indicator === 'compras-a-vista' && cashPurchasesDetail && (
-        <div className="sf-card p-4 sm:p-5 space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="p-3.5 rounded-xl border border-[#E2E8F0] dark:border-white/10 bg-[#F8FAFC] dark:bg-white/5">
+        <div className="sf-card p-3.5 sm:p-5 space-y-2.5 sm:space-y-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3">
+            <div className="col-span-2 sm:col-span-1 p-3 rounded-xl border border-[#E2E8F0] dark:border-white/10 bg-[#F8FAFC] dark:bg-white/5">
               <span className="block text-[11px] text-[#64748B] dark:text-slate-400">
-                Total em compras à vista (filtrado)
+                <span className="sm:hidden">Total à vista</span>
+                <span className="hidden sm:inline">Total em compras à vista (filtrado)</span>
               </span>
-              <strong className="font-money text-lg sm:text-xl font-extrabold text-[#0F172A] dark:text-white">
+              <strong className="font-money text-base sm:text-xl font-extrabold text-[#0F172A] dark:text-white">
                 {formatarValor(cashPurchasesDetail.totalAmount, hideValues)}
               </strong>
             </div>
-            <div className="p-3.5 rounded-xl border border-[#E2E8F0] dark:border-white/10">
+            <div className="p-3 rounded-xl border border-[#E2E8F0] dark:border-white/10">
               <span className="block text-[11px] text-[#64748B] dark:text-slate-400">
-                Quantidade de compras
+                Quantidade
               </span>
-              <strong className="font-money text-lg font-bold text-[#0F172A] dark:text-white">
+              <strong className="font-money text-base sm:text-lg font-bold text-[#0F172A] dark:text-white">
                 {cashPurchasesDetail.count} compra(s)
               </strong>
             </div>
-            <div className="p-3.5 rounded-xl border border-[#E2E8F0] dark:border-white/10">
+            <div className="p-3 rounded-xl border border-[#E2E8F0] dark:border-white/10">
               <span className="block text-[11px] text-[#64748B] dark:text-slate-400">
-                Ticket médio à vista
+                Ticket médio
               </span>
-              <strong className="font-money text-lg font-bold text-[#059669] dark:text-[#10B981]">
+              <strong className="font-money text-base sm:text-lg font-bold text-[#059669] dark:text-[#10B981]">
                 {formatarValor(cashPurchasesDetail.averageAmount, hideValues)}
               </strong>
             </div>
           </div>
-          <p className="text-[11px] text-[#64748B] dark:text-slate-400">
+          <p className="hidden sm:block text-[11px] text-[#64748B] dark:text-slate-400">
             Exibindo exclusivamente compras sem parcelamento no cartão {card.cardName}. Pagamentos de
             fatura, transferências, encargos, estornos e parcelas ficam separados para evitar duplicidade.
           </p>
@@ -613,58 +635,78 @@ export const CardIndicatorDetailView: React.FC<CardIndicatorDetailViewProps> = (
 
       {/* SCREEN 4 SUMMARY: COMPRAS PARCELADAS */}
       {indicator === 'compras-parceladas' && installmentPlansDetail && (
-        <div className="sf-card p-4 sm:p-5 space-y-3">
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="p-3.5 rounded-xl border border-[#E2E8F0] dark:border-white/10 bg-[#F8FAFC] dark:bg-white/5">
+        <div className="sf-card p-3.5 sm:p-5 space-y-2.5 sm:space-y-3">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+            <div className="p-3 rounded-xl border border-[#E2E8F0] dark:border-white/10 bg-[#F8FAFC] dark:bg-white/5">
               <span className="block text-[11px] text-[#64748B] dark:text-slate-400">
-                Parcelas no período ({installmentPlansDetail.filteredInstallmentItemsCount}x)
+                Parcelas ({installmentPlansDetail.filteredInstallmentItemsCount}x)
               </span>
-              <strong className="font-money text-lg sm:text-xl font-extrabold text-[#0F172A] dark:text-white">
+              <strong className="font-money text-base sm:text-xl font-extrabold text-[#0F172A] dark:text-white">
                 {formatarValor(installmentPlansDetail.filteredInstallmentsTotalAmount, hideValues)}
               </strong>
             </div>
-            <div className="p-3.5 rounded-xl border border-[#E2E8F0] dark:border-white/10">
+            <div className="p-3 rounded-xl border border-[#E2E8F0] dark:border-white/10">
               <span className="block text-[11px] text-[#64748B] dark:text-slate-400">
-                Compras parceladas ativas
+                Planos ativos
               </span>
-              <strong className="font-money text-lg font-bold text-[#0F172A] dark:text-white">
+              <strong className="font-money text-base sm:text-lg font-bold text-[#0F172A] dark:text-white">
                 {installmentPlansDetail.activePlansCount} plano(s)
               </strong>
             </div>
-            <div className="p-3.5 rounded-xl border border-[#E2E8F0] dark:border-white/10">
+            <div className="p-3 rounded-xl border border-[#E2E8F0] dark:border-white/10">
               <span className="block text-[11px] text-[#64748B] dark:text-slate-400">
-                Total já pago nas compras
+                Já pago
               </span>
-              <strong className="font-money text-lg font-bold text-[#059669] dark:text-[#10B981]">
+              <strong className="font-money text-base sm:text-lg font-bold text-[#059669] dark:text-[#10B981]">
                 {formatarValor(installmentPlansDetail.totalPaidAcrossPlansAmount, hideValues)}
               </strong>
             </div>
-            <div className="p-3.5 rounded-xl border border-[#E2E8F0] dark:border-white/10">
+            <div className="p-3 rounded-xl border border-[#E2E8F0] dark:border-white/10">
               <span className="block text-[11px] text-[#64748B] dark:text-slate-400">
-                Total ainda comprometido
+                Comprometido
               </span>
-              <strong className="font-money text-lg font-bold text-amber-600 dark:text-amber-300">
+              <strong className="font-money text-base sm:text-lg font-bold text-amber-600 dark:text-amber-300">
                 {formatarValor(installmentPlansDetail.totalCommittedRemainingAmount, hideValues)}
               </strong>
             </div>
           </div>
-          <p className="text-[11px] text-[#64748B] dark:text-slate-400">
+          <p className="hidden sm:block text-[11px] text-[#64748B] dark:text-slate-400">
             Clique em qualquer compra parcelada abaixo para expandir o cronograma completo de
             parcelas sem confundir o valor da parcela mensal com o valor total da compra.
           </p>
         </div>
       )}
 
-      {/* SHARED FILTER & SEARCH BAR */}
-      <div className="sf-card p-3.5 sm:p-4 space-y-3">
+      {/* SHARED FILTER & SEARCH BAR (COLLAPSIBLE ON MOBILE) */}
+      <div className="sf-card p-3 sm:p-4 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="text-xs font-bold text-[#0F172A] dark:text-white">
-            Filtros e ordenação
-          </div>
-          <div className="flex items-center gap-3 text-xs">
+          <button
+            type="button"
+            onClick={toggleFiltersCollapsed}
+            aria-expanded={filtersExpanded}
+            className="flex-1 min-w-0 min-h-[44px] sm:min-h-8 flex items-center justify-between gap-2 text-left cursor-pointer"
+          >
+            <div className="flex items-center gap-2 text-xs font-bold text-[#0F172A] dark:text-white">
+              <Search size={14} className="text-[#059669] dark:text-[#10B981]" />
+              <span className="sm:hidden">Filtros</span>
+              <span className="hidden sm:inline">Filtros e ordenação</span>
+              {hasActiveFilters && (
+                <span className="text-[11px] font-semibold text-[#059669] dark:text-[#10B981]">
+                  · ativos
+                </span>
+              )}
+            </div>
+            <ChevronDown
+              size={15}
+              className={`text-[#64748B] shrink-0 transition-transform duration-150 ${
+                filtersCollapsed ? '' : 'rotate-180'
+              }`}
+            />
+          </button>
+          <div className="flex items-center gap-2 text-xs shrink-0">
             {indicator === 'fatura-atual' && currentInvoiceDetail && (
               <span className="text-[#64748B] dark:text-slate-300">
-                Total filtrado:{' '}
+                <span className="hidden sm:inline">Total filtrado: </span>
                 <strong className="font-money text-[#0F172A] dark:text-white">
                   {formatarValor(currentInvoiceDetail.filteredNetAmount, hideValues)}
                 </strong>
@@ -672,7 +714,7 @@ export const CardIndicatorDetailView: React.FC<CardIndicatorDetailViewProps> = (
             )}
             {indicator === 'proxima-fatura' && nextInvoiceDetail && (
               <span className="text-[#64748B] dark:text-slate-300">
-                Total filtrado:{' '}
+                <span className="hidden sm:inline">Total filtrado: </span>
                 <strong className="font-money text-[#0F172A] dark:text-white">
                   {formatarValor(nextInvoiceDetail.filteredTotalAmount, hideValues)}
                 </strong>
@@ -690,10 +732,13 @@ export const CardIndicatorDetailView: React.FC<CardIndicatorDetailViewProps> = (
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
+        {filtersExpanded && (
+          <div className="space-y-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
           <div className="sm:col-span-2">
             <label className="block text-[11px] font-medium text-[#64748B] dark:text-slate-300 mb-1">
-              Estabelecimento / Busca
+              <span className="sm:hidden">Estabelecimento</span>
+              <span className="hidden sm:inline">Estabelecimento comercial / Busca</span>
             </label>
             <div className="relative">
               <Search
@@ -837,13 +882,15 @@ export const CardIndicatorDetailView: React.FC<CardIndicatorDetailViewProps> = (
             </div>
           </div>
         )}
+        </div>
+        )}
       </div>
 
       {/* TABLE 1: FATURA ATUAL */}
       {indicator === 'fatura-atual' && currentInvoiceDetail && (
         <>
           <div className="sf-card overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-[#E2E8F0] dark:border-white/10 flex items-center justify-between gap-2">
+            <div className="px-4 sm:px-5 py-3.5 border-b border-[#E2E8F0] dark:border-white/10 flex items-center justify-between gap-2">
               <h2 className="font-display text-sm font-bold text-[#0F172A] dark:text-white">
                 Lançamentos da fatura ({currentInvoiceDetail.items.length})
               </h2>
@@ -859,27 +906,88 @@ export const CardIndicatorDetailView: React.FC<CardIndicatorDetailViewProps> = (
             ) : (
               <>
                 <div className="md:hidden divide-y divide-[#F1F5F9] dark:divide-white/10">
-                  {currentInvoiceDetail.items.map((item) => (
-                    <button
-                      key={item.transaction.id}
-                      type="button"
-                      onClick={() => onEditTransaction?.(item.transaction)}
-                      className="w-full text-left px-4 py-3 flex items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-white/5 cursor-pointer"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="text-sm font-semibold text-[#0F172A] dark:text-white truncate">
-                          {item.establishment}
-                        </div>
-                        <div className="text-[11px] text-[#64748B] dark:text-slate-400 mt-0.5 truncate">
-                          {formatDateBR(item.purchaseDate)} · {item.kindLabel} ·{' '}
-                          {item.transaction.category} · {item.installmentLabel}
-                        </div>
+                  {currentInvoiceDetail.items.map((item) => {
+                    const isExpanded = Boolean(expandedItemIds[item.transaction.id]);
+                    return (
+                      <div key={item.transaction.id} className="min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => toggleItemExpanded(item.transaction.id)}
+                          aria-expanded={isExpanded}
+                          className="w-full min-h-[50px] text-left px-3.5 py-2.5 flex items-center justify-between gap-2.5 hover:bg-slate-50 dark:hover:bg-white/5 cursor-pointer"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="text-sm font-semibold text-[#0F172A] dark:text-white truncate">
+                              {item.establishment}
+                            </div>
+                            <div className="text-[11px] text-[#64748B] dark:text-slate-400 mt-0.5 truncate">
+                              {formatDateBR(item.purchaseDate)}
+                              {item.installmentLabel !== 'À vista' ? ` · ${item.installmentLabel}` : ''}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span className={`font-money text-sm font-bold ${amountToneText(item)}`}>
+                              {formatSignedMoney(item)}
+                            </span>
+                            <ChevronDown
+                              size={14}
+                              className={`text-[#94A3B8] transition-transform ${
+                                isExpanded ? 'rotate-180' : ''
+                              }`}
+                            />
+                          </div>
+                        </button>
+
+                        {isExpanded && (
+                          <div className="px-3.5 pb-3 pt-2 bg-[#F8FAFC] dark:bg-white/[0.03] border-t border-[#F1F5F9] dark:border-white/10 text-xs space-y-2">
+                            <div className="grid grid-cols-2 gap-2">
+                              <div>
+                                <span className="text-[10px] uppercase tracking-wide text-[#64748B] dark:text-slate-400 block">
+                                  Tipo
+                                </span>
+                                <span className="font-semibold text-[#0F172A] dark:text-white">
+                                  {item.kindLabel}
+                                </span>
+                              </div>
+                              <div>
+                                <span className="text-[10px] uppercase tracking-wide text-[#64748B] dark:text-slate-400 block">
+                                  Categoria
+                                </span>
+                                <span className="font-semibold text-[#0F172A] dark:text-white">
+                                  {item.transaction.category}
+                                </span>
+                              </div>
+                              <div>
+                                <span className="text-[10px] uppercase tracking-wide text-[#64748B] dark:text-slate-400 block">
+                                  Parcela
+                                </span>
+                                <span className="font-money font-semibold text-[#0F172A] dark:text-white">
+                                  {item.installmentLabel}
+                                </span>
+                              </div>
+                              <div>
+                                <span className="text-[10px] uppercase tracking-wide text-[#64748B] dark:text-slate-400 block">
+                                  Situação
+                                </span>
+                                <span className={`font-semibold ${statusToneText(item)}`}>
+                                  {item.statusLabel}
+                                </span>
+                              </div>
+                            </div>
+                            {onEditTransaction && (
+                              <button
+                                type="button"
+                                onClick={() => onEditTransaction(item.transaction)}
+                                className="w-full min-h-[40px] px-3 rounded-xl border border-[#CBD5E1] dark:border-white/15 bg-white dark:bg-[#0B1252] text-xs font-semibold text-[#0F172A] dark:text-white flex items-center justify-center gap-1.5 cursor-pointer"
+                              >
+                                <Pencil size={13} /> Editar lançamento
+                              </button>
+                            )}
+                          </div>
+                        )}
                       </div>
-                      <span className={`font-money text-sm font-bold shrink-0 ${amountToneText(item)}`}>
-                        {formatSignedMoney(item)}
-                      </span>
-                    </button>
-                  ))}
+                    );
+                  })}
                 </div>
 
                 <div className="hidden md:block overflow-x-auto">
@@ -987,27 +1095,79 @@ export const CardIndicatorDetailView: React.FC<CardIndicatorDetailViewProps> = (
           ) : (
             <>
               <div className="md:hidden divide-y divide-[#F1F5F9] dark:divide-white/10">
-                {nextInvoiceDetail.items.map((item) => (
-                  <button
-                    key={item.transaction.id}
-                    type="button"
-                    onClick={() => onEditTransaction?.(item.transaction)}
-                    className="w-full text-left px-4 py-3 flex items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-white/5 cursor-pointer"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="text-sm font-semibold text-[#0F172A] dark:text-white truncate">
-                        {item.establishment}
-                      </div>
-                      <div className="text-[11px] text-[#64748B] dark:text-slate-400 mt-0.5 truncate">
-                        {formatDateBR(item.postingDate)} · Parcela {item.installmentLabel} ·{' '}
-                        <span className={statusToneText(item)}>{item.statusLabel}</span>
-                      </div>
+                {nextInvoiceDetail.items.map((item) => {
+                  const isExpanded = Boolean(expandedItemIds[item.transaction.id]);
+                  return (
+                    <div key={item.transaction.id} className="min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => toggleItemExpanded(item.transaction.id)}
+                        aria-expanded={isExpanded}
+                        className="w-full min-h-[50px] text-left px-3.5 py-2.5 flex items-center justify-between gap-2.5 hover:bg-slate-50 dark:hover:bg-white/5 cursor-pointer"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="text-sm font-semibold text-[#0F172A] dark:text-white truncate">
+                            {item.establishment}
+                          </div>
+                          <div className="text-[11px] text-[#64748B] dark:text-slate-400 mt-0.5 truncate">
+                            {formatDateBR(item.postingDate)} · {item.installmentLabel}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className={`font-money text-sm font-bold ${amountToneText(item)}`}>
+                            {formatSignedMoney(item)}
+                          </span>
+                          <ChevronDown
+                            size={14}
+                            className={`text-[#94A3B8] transition-transform ${
+                              isExpanded ? 'rotate-180' : ''
+                            }`}
+                          />
+                        </div>
+                      </button>
+
+                      {isExpanded && (
+                        <div className="px-3.5 pb-3 pt-2 bg-[#F8FAFC] dark:bg-white/[0.03] border-t border-[#F1F5F9] dark:border-white/10 text-xs space-y-2">
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <span className="text-[10px] uppercase tracking-wide text-[#64748B] dark:text-slate-400 block">
+                                Categoria
+                              </span>
+                              <span className="font-semibold text-[#0F172A] dark:text-white">
+                                {item.transaction.category}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="text-[10px] uppercase tracking-wide text-[#64748B] dark:text-slate-400 block">
+                                Situação
+                              </span>
+                              <span className={`font-semibold ${statusToneText(item)}`}>
+                                {item.statusLabel}
+                              </span>
+                            </div>
+                            <div className="col-span-2">
+                              <span className="text-[10px] uppercase tracking-wide text-[#64748B] dark:text-slate-400 block">
+                                Data da compra
+                              </span>
+                              <span className="font-money font-semibold text-[#0F172A] dark:text-white">
+                                {formatDateBR(item.purchaseDate)}
+                              </span>
+                            </div>
+                          </div>
+                          {onEditTransaction && (
+                            <button
+                              type="button"
+                              onClick={() => onEditTransaction(item.transaction)}
+                              className="w-full min-h-[40px] px-3 rounded-xl border border-[#CBD5E1] dark:border-white/15 bg-white dark:bg-[#0B1252] text-xs font-semibold text-[#0F172A] dark:text-white flex items-center justify-center gap-1.5 cursor-pointer"
+                            >
+                              <Pencil size={13} /> Editar lançamento
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
-                    <span className={`font-money text-sm font-bold shrink-0 ${amountToneText(item)}`}>
-                      {formatSignedMoney(item)}
-                    </span>
-                  </button>
-                ))}
+                  );
+                })}
               </div>
 
               <div className="hidden md:block overflow-x-auto">
@@ -1081,27 +1241,71 @@ export const CardIndicatorDetailView: React.FC<CardIndicatorDetailViewProps> = (
           ) : (
             <>
               <div className="md:hidden divide-y divide-[#F1F5F9] dark:divide-white/10">
-                {cashPurchasesDetail.items.map((item) => (
-                  <button
-                    key={item.transaction.id}
-                    type="button"
-                    onClick={() => onEditTransaction?.(item.transaction)}
-                    className="w-full text-left px-4 py-3 flex items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-white/5 cursor-pointer"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="text-sm font-semibold text-[#0F172A] dark:text-white truncate">
-                        {item.establishment}
-                      </div>
-                      <div className="text-[11px] text-[#64748B] dark:text-slate-400 mt-0.5 truncate">
-                        {formatDateBR(item.purchaseDate)} · {item.transaction.category} ·{' '}
-                        {item.statusLabel}
-                      </div>
+                {cashPurchasesDetail.items.map((item) => {
+                  const isExpanded = Boolean(expandedItemIds[item.transaction.id]);
+                  return (
+                    <div key={item.transaction.id} className="min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => toggleItemExpanded(item.transaction.id)}
+                        aria-expanded={isExpanded}
+                        className="w-full min-h-[50px] text-left px-3.5 py-2.5 flex items-center justify-between gap-2.5 hover:bg-slate-50 dark:hover:bg-white/5 cursor-pointer"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="text-sm font-semibold text-[#0F172A] dark:text-white truncate">
+                            {item.establishment}
+                          </div>
+                          <div className="text-[11px] text-[#64748B] dark:text-slate-400 mt-0.5 truncate">
+                            {formatDateBR(item.purchaseDate)}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="font-money text-sm font-bold text-[#0F172A] dark:text-white">
+                            {formatarValor(item.amount, hideValues)}
+                          </span>
+                          <ChevronDown
+                            size={14}
+                            className={`text-[#94A3B8] transition-transform ${
+                              isExpanded ? 'rotate-180' : ''
+                            }`}
+                          />
+                        </div>
+                      </button>
+
+                      {isExpanded && (
+                        <div className="px-3.5 pb-3 pt-2 bg-[#F8FAFC] dark:bg-white/[0.03] border-t border-[#F1F5F9] dark:border-white/10 text-xs space-y-2">
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <span className="text-[10px] uppercase tracking-wide text-[#64748B] dark:text-slate-400 block">
+                                Categoria
+                              </span>
+                              <span className="font-semibold text-[#0F172A] dark:text-white">
+                                {item.transaction.category}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="text-[10px] uppercase tracking-wide text-[#64748B] dark:text-slate-400 block">
+                                Situação
+                              </span>
+                              <span className={`font-semibold ${statusToneText(item)}`}>
+                                {item.statusLabel}
+                              </span>
+                            </div>
+                          </div>
+                          {onEditTransaction && (
+                            <button
+                              type="button"
+                              onClick={() => onEditTransaction(item.transaction)}
+                              className="w-full min-h-[40px] px-3 rounded-xl border border-[#CBD5E1] dark:border-white/15 bg-white dark:bg-[#0B1252] text-xs font-semibold text-[#0F172A] dark:text-white flex items-center justify-center gap-1.5 cursor-pointer"
+                            >
+                              <Pencil size={13} /> Editar lançamento
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
-                    <span className="font-money text-sm font-bold text-[#0F172A] dark:text-white shrink-0">
-                      {formatarValor(item.amount, hideValues)}
-                    </span>
-                  </button>
-                ))}
+                  );
+                })}
               </div>
 
               <div className="hidden md:block overflow-x-auto">
@@ -1270,7 +1474,52 @@ export const CardIndicatorDetailView: React.FC<CardIndicatorDetailViewProps> = (
                         <div className="text-[11px] font-bold text-[#0F172A] dark:text-white mb-2">
                           Cronograma completo de parcelas — {plan.establishment}
                         </div>
-                        <div className="overflow-x-auto rounded-xl border border-[#E2E8F0] dark:border-white/10 bg-white dark:bg-[#0B1252]">
+                        <div className="md:hidden divide-y divide-[#F1F5F9] dark:divide-white/10 rounded-xl border border-[#E2E8F0] dark:border-white/10 bg-white dark:bg-[#0B1252]">
+                          {plan.schedule.map((entry) => {
+                            const statusCls =
+                              entry.statusLabel === 'Paga / Confirmada'
+                                ? 'text-[#059669] dark:text-[#10B981]'
+                                : entry.statusLabel === 'Na fatura atual'
+                                  ? 'text-[#0F172A] dark:text-white'
+                                  : 'text-amber-600 dark:text-amber-300';
+                            const canEditEntry = Boolean(entry.transaction && onEditTransaction);
+                            return (
+                              <div
+                                key={`${plan.groupKey}-m-${entry.installmentNumber}`}
+                                onClick={() => {
+                                  if (entry.transaction && onEditTransaction) {
+                                    onEditTransaction(entry.transaction);
+                                  }
+                                }}
+                                className={`px-3 py-2.5 flex items-center justify-between gap-2 text-[11px] ${
+                                  canEditEntry ? 'active:bg-slate-50 dark:active:bg-white/5 cursor-pointer' : ''
+                                }`}
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center gap-1.5 font-semibold text-[#0F172A] dark:text-white">
+                                    <span className="font-money font-bold">{entry.installmentLabel}</span>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="font-money text-[#64748B] dark:text-slate-300 truncate">
+                                      {formatCycleYmLabel(entry.cycleYm)}
+                                    </span>
+                                  </div>
+                                  <div className="text-[10px] text-[#64748B] dark:text-slate-400 mt-0.5">
+                                    Venc. <span className="font-money">{formatDateBR(entry.dueDate)}</span>
+                                    <span aria-hidden="true"> · </span>
+                                    <span className={`font-semibold ${statusCls}`}>
+                                      {entry.statusLabel}
+                                      {!entry.isRecorded ? ' (proj.)' : ''}
+                                    </span>
+                                  </div>
+                                </div>
+                                <span className="font-money font-bold text-[#0F172A] dark:text-white shrink-0">
+                                  {formatarValor(entry.amount, hideValues)}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                        <div className="hidden md:block overflow-x-auto rounded-xl border border-[#E2E8F0] dark:border-white/10 bg-white dark:bg-[#0B1252]">
                           <table className="w-full text-[11px] text-left">
                             <thead>
                               <tr className="border-b border-[#E2E8F0] dark:border-white/10 text-[#64748B] dark:text-slate-400">

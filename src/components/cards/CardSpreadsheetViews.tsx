@@ -25,11 +25,13 @@ import {
   uploadExcelToGoogleDrive,
 } from '../../services/googleWorkspace';
 import { BankLogo } from '../BankLogo';
+import { CollapsibleSection } from '../ui/CollapsibleSection';
 import {
   AlertCircle,
   ArrowUpDown,
   CalendarDays,
   CheckCircle2,
+  ChevronDown,
   CloudUpload,
   Download,
   ExternalLink,
@@ -38,6 +40,7 @@ import {
   Plus,
   Search,
   ShieldAlert,
+  SlidersHorizontal,
   Trash2,
 } from 'lucide-react';
 
@@ -85,6 +88,8 @@ export const CardSpreadsheetViews: React.FC<CardSpreadsheetViewsProps> = ({
   const [exportStatus, setExportStatus] = useState('');
   const [exportError, setExportError] = useState('');
   const [driveFileId, setDriveFileId] = useState<string | null>(null);
+  const [expandedRowId, setExpandedRowId] = useState<string | null>(null);
+  const [mobileVisibleCount, setMobileVisibleCount] = useState(50);
 
   const tableFilters: CardTableFilterParams = useMemo(
     () => ({
@@ -245,23 +250,25 @@ export const CardSpreadsheetViews: React.FC<CardSpreadsheetViewsProps> = ({
 
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
           <div className="sf-card p-3">
-            <span className="text-[11px] text-[#64748B] dark:text-slate-400 block">
-              Compras à vista
+            <span className="text-[11px] text-[#64748B] dark:text-slate-400 block truncate">
+              <span className="sm:hidden">À vista</span>
+              <span className="hidden sm:inline">Compras à vista</span>
             </span>
             <strong className="font-money text-sm font-extrabold text-[#0F172A] dark:text-white">
               {formatarValor(fromCents(cents(dailySummary?.purchasesCents || 0)), hideValues)}
             </strong>
           </div>
           <div className="sf-card p-3">
-            <span className="text-[11px] text-[#64748B] dark:text-slate-400 block">
-              Parcelas lançadas
+            <span className="text-[11px] text-[#64748B] dark:text-slate-400 block truncate">
+              <span className="sm:hidden">Parceladas</span>
+              <span className="hidden sm:inline">Parcelas lançadas</span>
             </span>
             <strong className="font-money text-sm font-extrabold text-sky-700 dark:text-sky-400">
               {formatarValor(fromCents(cents(dailySummary?.installmentsCents || 0)), hideValues)}
             </strong>
           </div>
           <div className="sf-card p-3">
-            <span className="text-[11px] text-[#64748B] dark:text-slate-400 block">
+            <span className="text-[11px] text-[#64748B] dark:text-slate-400 block truncate">
               Tarifas
             </span>
             <strong className="font-money text-sm font-extrabold text-amber-700 dark:text-amber-400">
@@ -269,8 +276,9 @@ export const CardSpreadsheetViews: React.FC<CardSpreadsheetViewsProps> = ({
             </strong>
           </div>
           <div className="sf-card p-3">
-            <span className="text-[11px] text-[#64748B] dark:text-slate-400 block">
-              Estornos &amp; Pagamentos
+            <span className="text-[11px] text-[#64748B] dark:text-slate-400 block truncate">
+              <span className="sm:hidden">Estornos / Pag.</span>
+              <span className="hidden sm:inline">Estornos &amp; Pagamentos</span>
             </span>
             <strong className="font-money text-sm font-extrabold text-[#059669] dark:text-[#10B981]">
               {formatarValor(
@@ -299,24 +307,24 @@ export const CardSpreadsheetViews: React.FC<CardSpreadsheetViewsProps> = ({
                 return (
                   <div
                     key={tx.id}
-                    className="p-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                    className="p-3 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                   >
                     <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-700 dark:text-slate-200">
-                          {CARD_ENTRY_KIND_LABELS[kind]}
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-[10px] font-bold text-[#64748B] dark:text-slate-400 shrink-0">
+                          {CARD_ENTRY_KIND_LABELS[kind]} ·
                         </span>
                         <span className="text-xs sm:text-sm font-bold text-[#0F172A] dark:text-white truncate">
                           {tx.description}
                         </span>
                       </div>
-                      <div className="text-[11px] text-[#64748B] dark:text-slate-400 mt-0.5">
-                        Compra: {formatDateBR(getCardPurchaseDate(tx))} · Lançamento:{' '}
-                        {formatDateBR(getCardPostingDate(tx))} · Categoria: {tx.category}
-                        {tx.billingCycleYm ? ` · Ciclo ${tx.billingCycleYm}` : ''}
+                      <div className="text-[11px] text-[#64748B] dark:text-slate-400 mt-0.5 truncate">
+                        Compra {formatDateBR(getCardPurchaseDate(tx)).slice(0, 5)} · Lanç.{' '}
+                        {formatDateBR(getCardPostingDate(tx)).slice(0, 5)} · {tx.category}
+                        {tx.billingCycleYm ? ` · ${tx.billingCycleYm}` : ''}
                       </div>
                     </div>
-                    <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
+                    <div className="flex items-center justify-between sm:justify-end gap-1.5 shrink-0">
                       <span
                         className={`font-money text-sm font-extrabold ${
                           kind === 'REVERSAL' || kind === 'PAYMENT'
@@ -330,7 +338,7 @@ export const CardSpreadsheetViews: React.FC<CardSpreadsheetViewsProps> = ({
                       <button
                         type="button"
                         onClick={() => onEditEntry(tx)}
-                        className="p-2 text-slate-500 hover:text-[#0F172A] dark:hover:text-white cursor-pointer"
+                        className="min-w-10 min-h-10 grid place-items-center text-slate-500 hover:text-[#0F172A] dark:hover:text-white cursor-pointer"
                         aria-label="Editar lançamento"
                       >
                         <Pencil size={14} />
@@ -338,7 +346,7 @@ export const CardSpreadsheetViews: React.FC<CardSpreadsheetViewsProps> = ({
                       <button
                         type="button"
                         onClick={() => onDeleteEntry(tx)}
-                        className="p-2 text-slate-400 hover:text-red-600 cursor-pointer"
+                        className="min-w-10 min-h-10 grid place-items-center text-slate-400 hover:text-red-600 cursor-pointer"
                         aria-label="Estornar ou cancelar"
                       >
                         <Trash2 size={14} />
@@ -561,10 +569,11 @@ export const CardSpreadsheetViews: React.FC<CardSpreadsheetViewsProps> = ({
       {/* Filters & Export Toolbar */}
       <div className="sf-card p-3.5 sm:p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <FileSpreadsheet size={18} className="text-[#059669]" />
-            <h3 className="font-display text-sm sm:text-base font-bold text-[#0F172A] dark:text-white">
-              Planilha Própria · {card.cardName} ({tableRows.length})
+          <div className="flex items-center gap-2 min-w-0">
+            <FileSpreadsheet size={18} className="text-[#059669] shrink-0" />
+            <h3 className="font-display text-sm sm:text-base font-bold text-[#0F172A] dark:text-white truncate">
+              <span className="sm:hidden">Planilha ({tableRows.length})</span>
+              <span className="hidden sm:inline">Planilha Própria · {card.cardName} ({tableRows.length})</span>
             </h3>
           </div>
 
@@ -591,174 +600,221 @@ export const CardSpreadsheetViews: React.FC<CardSpreadsheetViewsProps> = ({
               disabled={busyExport}
               className="min-h-10 px-3 rounded-xl bg-[#061E3E] hover:bg-[#0F172A] dark:bg-[#059669] dark:hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
-              <CloudUpload size={14} /> Salvar no Drive
+              <CloudUpload size={14} /> <span className="sm:hidden">Drive</span><span className="hidden sm:inline">Salvar no Drive</span>
             </button>
           </div>
         </div>
 
-        {/* Search + Filter Controls */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
-          <div className="relative sm:col-span-2 lg:col-span-2">
-            <Search
-              size={14}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-            />
-            <input
-              type="text"
-              placeholder="Buscar estabelecimento, categoria ou nota..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full min-h-10 pl-9 pr-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-[#0F172A] dark:text-white"
-            />
-          </div>
+        {/* Collapsible Search + Filter Controls + Sort Quick Bar */}
+        <CollapsibleSection
+          variant="plain"
+          storageKey="card_sheet_filters"
+          title="Filtros, busca e ordenação"
+          mobileTitle="Filtros e ordem"
+          icon={<SlidersHorizontal size={15} />}
+          summaryText={`${tableRows.length} itens`}
+          defaultCollapsedOnMobile
+        >
+          <div className="space-y-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+              <div className="relative sm:col-span-2 lg:col-span-2">
+                <Search
+                  size={14}
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+                />
+                <input
+                  type="text"
+                  placeholder="Buscar estabelecimento, categoria ou nota..."
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  className="w-full min-h-10 pl-9 pr-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-[#0F172A] dark:text-white"
+                />
+              </div>
 
-          <select
-            value={kindFilter}
-            onChange={(e) => setKindFilter(e.target.value as CardEntryKind | 'ALL')}
-            aria-label="Filtrar por tipo"
-            className="min-h-10 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-[#0F172A] dark:text-white"
-          >
-            <option value="ALL">Todos os tipos</option>
-            <option value="PURCHASE">Compra à vista</option>
-            <option value="INSTALLMENT">Parcelada</option>
-            <option value="FEE">Tarifa / Encargo</option>
-            <option value="REVERSAL">Estorno / Crédito</option>
-            <option value="PAYMENT">Pagamento fatura</option>
-          </select>
-
-          <select
-            value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
-            aria-label="Filtrar por categoria"
-            className="min-h-10 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-[#0F172A] dark:text-white"
-          >
-            <option value="ALL">Todas categorias</option>
-            {ALL_CARD_CATEGORIES.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={cycleFilter}
-            onChange={(e) => setCycleFilter(e.target.value)}
-            aria-label="Filtrar por ciclo"
-            className="min-h-10 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-[#0F172A] dark:text-white"
-          >
-            <option value="ALL">Todos os ciclos</option>
-            {allCardCycles.map((ym) => (
-              <option key={ym} value={ym}>
-                Ciclo {ym}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {/* Sort quick bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[#64748B] dark:text-slate-400">Ordenar:</span>
-            {(
-              [
-                ['date', 'Lançamento'],
-                ['purchaseDate', 'Compra'],
-                ['amount', 'Valor'],
-                ['description', 'Descrição'],
-                ['cycle', 'Ciclo'],
-              ] as Array<[CardTableFilterParams['sortBy'], string]>
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => toggleSort(key)}
-                className={`px-2 py-1 rounded-lg border inline-flex items-center gap-1 cursor-pointer ${
-                  sortBy === key
-                    ? 'bg-[#061E3E] text-white border-[#061E3E] dark:bg-[#059669] dark:border-[#059669]'
-                    : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                }`}
+              <select
+                value={kindFilter}
+                onChange={(e) => setKindFilter(e.target.value as CardEntryKind | 'ALL')}
+                aria-label="Filtrar por tipo"
+                className="min-h-10 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-[#0F172A] dark:text-white"
               >
-                {label}
-                {sortBy === key && <ArrowUpDown size={10} />}
-              </button>
-            ))}
-          </div>
+                <option value="ALL">Todos os tipos</option>
+                <option value="PURCHASE">Compra à vista</option>
+                <option value="INSTALLMENT">Parcelada</option>
+                <option value="FEE">Tarifa / Encargo</option>
+                <option value="REVERSAL">Estorno / Crédito</option>
+                <option value="PAYMENT">Pagamento fatura</option>
+              </select>
 
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as TransactionStatus | 'ALL')}
-            aria-label="Filtrar por situação"
-            className="min-h-8 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] text-[#0F172A] dark:text-white"
-          >
-            <option value="ALL">Situação: Todas</option>
-            <option value="CONFIRMED">Confirmado</option>
-            <option value="PENDING">Pendente</option>
-            <option value="PLANNED">Planejado</option>
-          </select>
-        </div>
+              <select
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                aria-label="Filtrar por categoria"
+                className="min-h-10 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-[#0F172A] dark:text-white"
+              >
+                <option value="ALL">Todas categorias</option>
+                {ALL_CARD_CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={cycleFilter}
+                onChange={(e) => setCycleFilter(e.target.value)}
+                aria-label="Filtrar por ciclo"
+                className="min-h-10 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-[#0F172A] dark:text-white"
+              >
+                <option value="ALL">Todos os ciclos</option>
+                {allCardCycles.map((ym) => (
+                  <option key={ym} value={ym}>
+                    Ciclo {ym}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[#64748B] dark:text-slate-400">Ordenar:</span>
+                {(
+                  [
+                    ['date', 'Lançamento'],
+                    ['purchaseDate', 'Compra'],
+                    ['amount', 'Valor'],
+                    ['description', 'Descrição'],
+                    ['cycle', 'Ciclo'],
+                  ] as Array<[CardTableFilterParams['sortBy'], string]>
+                ).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => toggleSort(key)}
+                    className={`min-h-8 px-2.5 py-1 rounded-lg border inline-flex items-center gap-1 cursor-pointer ${
+                      sortBy === key
+                        ? 'bg-[#061E3E] text-white border-[#061E3E] dark:bg-[#059669] dark:border-[#059669]'
+                        : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {label}
+                    {sortBy === key && <ArrowUpDown size={10} />}
+                  </button>
+                ))}
+              </div>
+
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value as TransactionStatus | 'ALL')}
+                aria-label="Filtrar por situação"
+                className="min-h-8 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] text-[#0F172A] dark:text-white"
+              >
+                <option value="ALL">Situação: Todas</option>
+                <option value="CONFIRMED">Confirmado</option>
+                <option value="PENDING">Pendente</option>
+                <option value="PLANNED">Planejado</option>
+              </select>
+            </div>
+          </div>
+        </CollapsibleSection>
       </div>
 
-      {/* Spreadsheet Grid: Responsive cards on small mobile (<640px) + Full spreadsheet table on >=640px */}
+      {/* Spreadsheet Grid: Tap-to-expand cards on small mobile (<640px) + Full spreadsheet table on >=640px */}
       {tableRows.length === 0 ? (
         <div className="sf-card p-8 text-center text-xs text-[#64748B] dark:text-slate-400">
           Nenhum lançamento corresponde aos filtros aplicados na planilha deste cartão.
         </div>
       ) : (
         <>
-          {/* Mobile stacked spreadsheet cards (zero horizontal page scroll) */}
-          <div className="sm:hidden space-y-2.5">
-            {tableRows.map((row) => (
-              <div key={row.transaction.id} className="sf-card p-3.5 space-y-2">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-[#0F172A] dark:text-white truncate">
-                      {row.transaction.description}
-                    </div>
-                    <div className="text-[11px] text-[#64748B] dark:text-slate-400">
-                      {row.kindLabel} · {row.installmentLabel} · {row.transaction.category}
-                    </div>
-                  </div>
-                  <strong
-                    className={`font-money text-xs font-extrabold shrink-0 ${
-                      row.kind === 'REVERSAL' || row.kind === 'PAYMENT'
-                        ? 'text-[#059669] dark:text-[#10B981]'
-                        : 'text-red-700 dark:text-red-400'
-                    }`}
+          {/* Mobile tap-to-expand spreadsheet cards (zero horizontal page scroll) */}
+          <div className="sm:hidden sf-card divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
+            {tableRows.slice(0, mobileVisibleCount).map((row) => {
+              const isExpanded = expandedRowId === row.transaction.id;
+              return (
+                <div key={row.transaction.id} className="px-3.5 py-2.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExpandedRowId((prev) =>
+                        prev === row.transaction.id ? null : row.transaction.id
+                      )
+                    }
+                    aria-expanded={isExpanded}
+                    className="w-full min-h-[44px] flex items-center justify-between gap-2 text-left cursor-pointer"
                   >
-                    {formatarValor(fromCents(row.signedAmountCents), hideValues)}
-                  </strong>
-                </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[13px] font-bold text-[#0F172A] dark:text-white truncate">
+                        {row.transaction.description}
+                      </div>
+                      <div className="text-[11px] text-[#64748B] dark:text-slate-400 truncate">
+                        {formatDateBR(row.postingDate).slice(0, 5)} · {row.kindLabel}
+                        {row.installmentLabel && row.installmentLabel !== '—'
+                          ? ` · ${row.installmentLabel}`
+                          : ''}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <strong
+                        className={`font-money text-xs font-extrabold ${
+                          row.kind === 'REVERSAL' || row.kind === 'PAYMENT'
+                            ? 'text-[#059669] dark:text-[#10B981]'
+                            : 'text-red-700 dark:text-red-400'
+                        }`}
+                      >
+                        {formatarValor(fromCents(row.signedAmountCents), hideValues)}
+                      </strong>
+                      <ChevronDown
+                        size={15}
+                        className={`text-slate-400 transition-transform ${isExpanded ? 'rotate-180' : ''}`}
+                      />
+                    </div>
+                  </button>
 
-                <div className="grid grid-cols-2 gap-1.5 text-[10px] text-[#64748B] dark:text-slate-400 bg-slate-50 dark:bg-slate-800/60 p-2 rounded-xl">
-                  <span>Compra: {formatDateBR(row.purchaseDate)}</span>
-                  <span>Lanç.: {formatDateBR(row.postingDate)}</span>
-                  <span>Fecha: {formatDateBR(row.closingDate)}</span>
-                  <span>Vence: {formatDateBR(row.dueDate)}</span>
-                </div>
+                  {isExpanded && (
+                    <div className="mt-2 pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                      <div className="grid grid-cols-2 gap-1.5 text-[11px] text-[#64748B] dark:text-slate-300 bg-slate-50 dark:bg-slate-800/60 p-2 rounded-xl">
+                        <span>Compra: {formatDateBR(row.purchaseDate)}</span>
+                        <span>Lanç.: {formatDateBR(row.postingDate)}</span>
+                        <span>Fecha: {formatDateBR(row.closingDate)}</span>
+                        <span>Vence: {formatDateBR(row.dueDate)}</span>
+                      </div>
 
-                <div className="flex items-center justify-between pt-1">
-                  <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
-                    Ciclo {row.cycleYm} · {row.transaction.status}
-                  </span>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => onEditEntry(row.transaction)}
-                      className="min-h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1 cursor-pointer"
-                    >
-                      <Pencil size={12} /> Editar
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteEntry(row.transaction)}
-                      className="min-h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-red-600 flex items-center gap-1 cursor-pointer"
-                    >
-                      <Trash2 size={12} /> Estornar
-                    </button>
-                  </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate">
+                          {row.transaction.category} · Ciclo {row.cycleYm}
+                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => onEditEntry(row.transaction)}
+                            className="min-h-10 px-3 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1 cursor-pointer"
+                          >
+                            <Pencil size={12} /> Editar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onDeleteEntry(row.transaction)}
+                            className="min-h-10 px-3 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-red-600 flex items-center gap-1 cursor-pointer"
+                          >
+                            <Trash2 size={12} /> Estornar
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
+              );
+            })}
+            {tableRows.length > mobileVisibleCount && (
+              <div className="p-3 text-center">
+                <button
+                  type="button"
+                  onClick={() => setMobileVisibleCount((c) => c + 50)}
+                  className="min-h-11 px-4 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#0F172A] dark:text-white cursor-pointer"
+                >
+                  Exibir mais ({tableRows.length - mobileVisibleCount} restantes)
+                </button>
               </div>
-            ))}
+            )}
           </div>
 
           {/* Desktop / Tablet Spreadsheet Table */}
