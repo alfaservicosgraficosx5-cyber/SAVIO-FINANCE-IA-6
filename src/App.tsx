@@ -6,6 +6,7 @@ import {
   DocumentItem,
   Account,
   CreditCard,
+  CardInvoice,
   Debt,
   Asset,
   AuditLogEntry,
@@ -29,9 +30,20 @@ import {
 import { calculateAccountBalances } from './utils/financeCalculations';
 import { isCardBillPaymentTransaction } from './domain/accounts/BalanceCalculator';
 import { consolidateFinance } from './domain/finance/FinanceConsolidationService';
+import {
+  deriveCardWithDynamicInvoice,
+  migrateLegacyCardTransactions,
+  resolveOpenBillingCycle,
+  upsertCardInvoiceRecord,
+} from './domain/cards/CardInvoiceService';
+import {
+  computeBillingCycleDates,
+  computeCycleClosingAndDueForYm,
+} from './domain/cards/CardLedgerService';
 import { generateEntityId } from './domain/common/id';
 import {
   MoneyCents,
+  ZERO_CENTS,
   addMoney,
   cents,
   fromCents,
@@ -466,6 +478,16 @@ export default function App() {
     return res.data;
   });
 
+  const [cardInvoices, setCardInvoices] = useState<CardInvoice[]>(() => {
+    const res = loadJsonWithRecovery<CardInvoice[]>(
+      STORAGE_KEYS.cardInvoices,
+      [],
+      Array.isArray
+    );
+    if (res.error) setStorageWarning((prev) => prev || res.error || null);
+    return res.data;
+  });
+
   const [boletos, setBoletos] = useState<Boleto[]>(() => {
     const res = loadJsonWithRecovery<Boleto[]>(
       STORAGE_KEYS.boletos,
@@ -582,6 +604,16 @@ export default function App() {
     };
   }, []);
 
+  const legacyCardMigratedRef = useRef(false);
+  useEffect(() => {
+    if (legacyCardMigratedRef.current) return;
+    legacyCardMigratedRef.current = true;
+    const migrated = migrateLegacyCardTransactions(creditCards, transactions);
+    if (migrated.migratedCount > 0) {
+      setTransactions(migrated.transactions);
+    }
+  }, []);
+
   const refreshNotificationState = useCallback(
     async (syncNative: boolean) => {
       await purgeExpiredNotifications();
@@ -635,6 +667,15 @@ export default function App() {
     [accounts, transactions]
   );
 
+  // Dynamically derived credit cards (currentInvoiceAmount & status synced from ledger + CardInvoices)
+  const derivedCreditCards = useMemo(
+    () =>
+      creditCards.map((c) =>
+        deriveCardWithDynamicInvoice(c, transactions, cardInvoices)
+      ),
+    [creditCards, transactions, cardInvoices]
+  );
+
   const periodOptions = useMemo(
     () => buildDynamicPeriodOptions(transactions, boletos),
     [transactions, boletos]
@@ -662,6 +703,10 @@ export default function App() {
   useEffect(() => {
     persistSafely(STORAGE_KEYS.cards, creditCards);
   }, [creditCards]);
+
+  useEffect(() => {
+    persistSafely(STORAGE_KEYS.cardInvoices, cardInvoices);
+  }, [cardInvoices]);
 
   useEffect(() => {
     persistSafely(STORAGE_KEYS.boletos, boletos);
@@ -1117,36 +1162,6 @@ export default function App() {
           Boolean(normalizedTxData.creditCardId) &&
           !isCardBillPaymentTransaction(normalizedTxData);
 
-        if (wasConfirmedCardCharge || isNowConfirmedCardCharge) {
-          const prevSignedCents = wasConfirmedCardCharge
-            ? prevTx.direction === 'INCOME'
-              ? -(getTransactionAmountCents(prevTx) as number)
-              : (getTransactionAmountCents(prevTx) as number)
-            : 0;
-          const nextSignedCents = isNowConfirmedCardCharge
-            ? normalizedTxData.direction === 'INCOME'
-              ? -(amountCents as number)
-              : (amountCents as number)
-            : 0;
-
-          setCreditCards((prev) =>
-            prev.map((c) => {
-              let delta = 0;
-              if (wasConfirmedCardCharge && c.id === prevTx.creditCardId) delta -= prevSignedCents;
-              if (isNowConfirmedCardCharge && c.id === normalizedTxData.creditCardId) {
-                delta += nextSignedCents;
-              }
-              if (delta === 0) return c;
-              const nextCents = Math.max(0, (toCents(c.currentInvoiceAmount) as number) + delta);
-              return {
-                ...c,
-                currentInvoiceAmount: fromCents(cents(nextCents)),
-                status: nextCents === 0 ? 'PAID' : 'OPEN',
-              };
-            })
-          );
-        }
-
         const auditEntry: AuditLogEntry = {
           id: generateEntityId('aud'),
           action: 'TRANSACTION_EDITED',
@@ -1203,25 +1218,6 @@ export default function App() {
         id: generateEntityId('tr'),
       };
       setTransactions((prev) => [tr, ...prev]);
-
-      if (
-        tr.direction === 'EXPENSE' &&
-        tr.status === 'CONFIRMED' &&
-        tr.creditCardId &&
-        !isCardBillPaymentTransaction(tr)
-      ) {
-        setCreditCards((prev) =>
-          prev.map((c) => {
-            if (c.id !== tr.creditCardId) return c;
-            const nextInvoiceCents = addMoney(toCents(c.currentInvoiceAmount), amountCents);
-            return {
-              ...c,
-              currentInvoiceAmount: fromCents(nextInvoiceCents),
-              status: 'OPEN',
-            };
-          })
-        );
-      }
     }
     setEditingTransaction(null);
     setDefaultModalCardId(null);
@@ -1230,33 +1226,6 @@ export default function App() {
   const handleSaveTransactionBatch = (batch: Transaction[]) => {
     if (batch.length === 0) return;
     setTransactions((prev) => [...batch, ...prev]);
-
-    const confirmedCardAdditions = new Map<string, MoneyCents>();
-    for (const item of batch) {
-      if (
-        item.direction === 'EXPENSE' &&
-        item.status === 'CONFIRMED' &&
-        item.creditCardId &&
-        !isCardBillPaymentTransaction(item)
-      ) {
-        const curr = confirmedCardAdditions.get(item.creditCardId) || cents(0);
-        confirmedCardAdditions.set(item.creditCardId, addMoney(curr, getTransactionAmountCents(item)));
-      }
-    }
-    if (confirmedCardAdditions.size > 0) {
-      setCreditCards((prev) =>
-        prev.map((c) => {
-          const added = confirmedCardAdditions.get(c.id);
-          if (!added) return c;
-          const nextInvoiceCents = addMoney(toCents(c.currentInvoiceAmount), added);
-          return {
-            ...c,
-            currentInvoiceAmount: fromCents(nextInvoiceCents),
-            status: 'OPEN',
-          };
-        })
-      );
-    }
 
     setEditingTransaction(null);
     setDefaultModalCardId(null);
@@ -2029,35 +1998,100 @@ export default function App() {
 
   const handleCommitCardImport = (
     items: Omit<Transaction, 'id'>[],
-    meta: { fileName: string; batchFingerprint: string; cardId: string }
+    meta: {
+      fileName: string;
+      batchFingerprint: string;
+      cardId: string;
+      invoiceMeta?: {
+        cycleYm?: string;
+        periodStart?: string | null;
+        closingDate?: string | null;
+        dueDate?: string | null;
+        nextClosingDate?: string | null;
+        totalAmount?: number;
+        minimumPayment?: number | null;
+        creditLimit?: number | null;
+        usedLimit?: number | null;
+      };
+    }
   ): { acceptedCount: number; skippedDuplicatesCount: number } => {
     const res = handleCommitSpreadsheetImport(items, {
       fileName: meta.fileName,
       batchFingerprint: meta.batchFingerprint,
       accountId: meta.cardId,
     });
-    if (res.acceptedCount > 0) {
-      let deltaCents = 0;
+
+    const targetCard = creditCards.find((c) => c.id === meta.cardId);
+    if (targetCard && (res.acceptedCount > 0 || meta.invoiceMeta)) {
+      const invMeta = meta.invoiceMeta;
+      const firstConfirmed = items.find(
+        (i) => i.status === 'CONFIRMED' && !isCardBillPaymentTransaction(i)
+      );
+      let netConfirmedCents = 0;
       for (const item of items) {
         if (item.status === 'CONFIRMED' && !isCardBillPaymentTransaction(item)) {
           const amt = getTransactionAmountCents(item) as number;
-          deltaCents += item.direction === 'INCOME' ? -amt : amt;
+          netConfirmedCents += item.direction === 'INCOME' ? -amt : amt;
         }
       }
-      if (deltaCents !== 0) {
+
+      const cycleYm =
+        invMeta?.cycleYm ||
+        firstConfirmed?.billingCycleYm ||
+        computeBillingCycleDates(
+          invMeta?.closingDate || invMeta?.dueDate || firstConfirmed?.date || todayLocal(),
+          targetCard.closingDay,
+          targetCard.dueDay
+        ).cycleYm;
+
+      const [cyY, cyM] = cycleYm.split('-').map(Number);
+      const fallbackDates =
+        cyY && cyM
+          ? computeCycleClosingAndDueForYm(cyY, cyM, targetCard.closingDay, targetCard.dueDay)
+          : computeBillingCycleDates(todayLocal(), targetCard.closingDay, targetCard.dueDay);
+
+      const resolvedTotalCents =
+        invMeta?.totalAmount && invMeta.totalAmount > 0
+          ? toCents(invMeta.totalAmount)
+          : cents(Math.max(0, netConfirmedCents));
+
+      if (resolvedTotalCents > 0 || invMeta) {
+        setCardInvoices((prev) =>
+          upsertCardInvoiceRecord(prev, {
+            cardId: targetCard.id,
+            cycleYm,
+            periodStart: invMeta?.periodStart || undefined,
+            closingDate:
+              invMeta?.closingDate ||
+              firstConfirmed?.billingClosingDate ||
+              fallbackDates.closingDate,
+            dueDate:
+              invMeta?.dueDate || firstConfirmed?.billingDueDate || fallbackDates.dueDate,
+            nextClosingDate: invMeta?.nextClosingDate || undefined,
+            totalAmount: fromCents(resolvedTotalCents),
+            totalAmountCents: resolvedTotalCents,
+            minimumPayment:
+              invMeta?.minimumPayment != null ? invMeta.minimumPayment : undefined,
+            creditLimit:
+              invMeta?.creditLimit != null && invMeta.creditLimit > 0
+                ? invMeta.creditLimit
+                : undefined,
+            usedLimit:
+              invMeta?.usedLimit != null && invMeta.usedLimit > 0
+                ? invMeta.usedLimit
+                : undefined,
+            paidAmount: 0,
+            paidAmountCents: ZERO_CENTS,
+            status: 'OPEN',
+          })
+        );
+      }
+
+      if (invMeta?.creditLimit && invMeta.creditLimit > 0 && invMeta.creditLimit !== targetCard.limit) {
         setCreditCards((prev) => {
-          const nextCards = prev.map((c) => {
-            if (c.id !== meta.cardId) return c;
-            const nextCents = Math.max(
-              0,
-              (toCents(c.currentInvoiceAmount) as number) + deltaCents
-            );
-            return {
-              ...c,
-              currentInvoiceAmount: fromCents(cents(nextCents)),
-              status: (nextCents === 0 ? 'PAID' : 'OPEN') as CreditCard['status'],
-            };
-          });
+          const nextCards = prev.map((c) =>
+            c.id === targetCard.id ? { ...c, limit: invMeta.creditLimit! } : c
+          );
           void commitAtomicMutationBatch({ creditCards: nextCards });
           return nextCards;
         });
@@ -2067,10 +2101,11 @@ export default function App() {
   };
 
   const handlePayCardInvoice = (cardId: string, accountId?: string, paidAmount?: number) => {
-    const card = creditCards.find((c) => c.id === cardId);
-    if (!card) return;
+    const rawCard = creditCards.find((c) => c.id === cardId);
+    const derivedCard = derivedCreditCards.find((c) => c.id === cardId) || rawCard;
+    if (!rawCard || !derivedCard) return;
 
-    const invoiceCents = toCents(card.currentInvoiceAmount);
+    const invoiceCents = toCents(derivedCard.currentInvoiceAmount);
     const requestedCents =
       typeof paidAmount === 'number' && Number.isFinite(paidAmount) && paidAmount > 0
         ? toCents(paidAmount)
@@ -2081,6 +2116,31 @@ export default function App() {
       invoiceCents > 0
         ? cents(Math.max(0, (invoiceCents as number) - (amountToPayCents as number)))
         : cents(0);
+
+    const openCycleInfo = resolveOpenBillingCycle(rawCard, cardInvoices, transactions);
+    const prevPaidCents = openCycleInfo.activeInvoice
+      ? openCycleInfo.activeInvoice.paidAmountCents ?? toCents(openCycleInfo.activeInvoice.paidAmount)
+      : ZERO_CENTS;
+    const nextPaidCents = addMoney(prevPaidCents, amountToPayCents);
+    const existingTotalCents = openCycleInfo.activeInvoice
+      ? openCycleInfo.activeInvoice.totalAmountCents ?? toCents(openCycleInfo.activeInvoice.totalAmount)
+      : invoiceCents;
+
+    setCardInvoices((prev) =>
+      upsertCardInvoiceRecord(prev, {
+        ...(openCycleInfo.activeInvoice || {}),
+        cardId: rawCard.id,
+        cycleYm: openCycleInfo.cycleYm,
+        closingDate: openCycleInfo.closingDate,
+        dueDate: openCycleInfo.dueDate,
+        totalAmount: fromCents(existingTotalCents),
+        totalAmountCents: existingTotalCents,
+        paidAmount: fromCents(nextPaidCents),
+        paidAmountCents: nextPaidCents,
+        paidAt: todayLocal(),
+        status: remainingCents === 0 ? 'PAID' : 'OPEN',
+      })
+    );
 
     const nextCards = creditCards.map((c) =>
       c.id === cardId
@@ -2098,14 +2158,14 @@ export default function App() {
       if (acc) {
         const newTx: Transaction = {
           id: generateEntityId('tr'),
-          entityId: acc.entityId || card.entityId,
+          entityId: acc.entityId || rawCard.entityId,
           accountId: acc.id,
-          creditCardId: card.id,
+          creditCardId: rawCard.id,
           date: todayLocal(),
           description:
             remainingCents === 0
-              ? `Pgto Fatura: ${card.cardName}`
-              : `Pgto Parcial Fatura: ${card.cardName}`,
+              ? `Pgto Fatura: ${rawCard.cardName}`
+              : `Pgto Parcial Fatura: ${rawCard.cardName}`,
           category: 'Cartão',
           account: `${acc.institutionName} · ${acc.accountName}`,
           amountCents: amountToPayCents,
@@ -2116,7 +2176,7 @@ export default function App() {
           isCardBillPayment: true,
           isInternalTransfer: true,
           operationType: 'CARTAO',
-          counterparty: card.institutionName,
+          counterparty: rawCard.institutionName,
         };
         nextTransactions = [newTx, ...transactions];
       }
@@ -2126,15 +2186,15 @@ export default function App() {
       id: generateEntityId('audit'),
       action: 'CARD_PAYMENT_RECORDED',
       entityType: 'TRANSFER',
-      entityId: card.id,
+      entityId: rawCard.id,
       relatedEntityId: accountId,
       actor: 'user',
       timestamp: new Date().toISOString(),
-      reason: `Pagamento de fatura (${card.cardName}) conciliado como transferência interna`,
+      reason: `Pagamento de fatura (${rawCard.cardName}) conciliado como transferência interna`,
       amountCents: amountToPayCents,
       previousState: {
-        currentInvoiceAmount: card.currentInvoiceAmount,
-        status: card.status,
+        currentInvoiceAmount: derivedCard.currentInvoiceAmount,
+        status: derivedCard.status,
       },
       nextState: {
         currentInvoiceAmount: fromCents(remainingCents),
@@ -2156,7 +2216,7 @@ export default function App() {
     });
 
     setFeedbackBanner(
-      `Fatura de "${card.cardName}" paga (R$ ${fromCents(amountToPayCents).toLocaleString('pt-BR', {
+      `Fatura de "${rawCard.cardName}" paga (R$ ${fromCents(amountToPayCents).toLocaleString('pt-BR', {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
       })}) e conciliada como transferência interna.`
@@ -2165,11 +2225,28 @@ export default function App() {
   };
 
   const handleUpdateCardInvoice = (cardId: string, amount: number, mode: 'add' | 'set') => {
-    const card = creditCards.find((c) => c.id === cardId);
-    if (!card) return;
-    const currentCents = toCents(card.currentInvoiceAmount);
+    const rawCard = creditCards.find((c) => c.id === cardId);
+    const derivedCard = derivedCreditCards.find((c) => c.id === cardId) || rawCard;
+    if (!rawCard || !derivedCard) return;
+    const currentCents = toCents(derivedCard.currentInvoiceAmount);
     const inputCents = toCents(amount);
     const nextCents = mode === 'add' ? addMoney(currentCents, inputCents) : inputCents;
+
+    const openCycleInfo = resolveOpenBillingCycle(rawCard, cardInvoices, transactions);
+    setCardInvoices((prev) =>
+      upsertCardInvoiceRecord(prev, {
+        ...(openCycleInfo.activeInvoice || {}),
+        cardId: rawCard.id,
+        cycleYm: openCycleInfo.cycleYm,
+        closingDate: openCycleInfo.closingDate,
+        dueDate: openCycleInfo.dueDate,
+        totalAmount: fromCents(nextCents),
+        totalAmountCents: nextCents,
+        paidAmount: 0,
+        paidAmountCents: ZERO_CENTS,
+        status: nextCents === 0 ? 'PAID' : 'OPEN',
+      })
+    );
 
     setCreditCards((prev) =>
       prev.map((c) =>
@@ -2183,7 +2260,7 @@ export default function App() {
       )
     );
     setFeedbackBanner(
-      `Fatura de "${card.cardName}" atualizada para R$ ${fromCents(nextCents).toLocaleString('pt-BR', {
+      `Fatura de "${rawCard.cardName}" atualizada para R$ ${fromCents(nextCents).toLocaleString('pt-BR', {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
       })}.`
@@ -2539,6 +2616,7 @@ export default function App() {
     setTransactions([]);
     setAccounts([]);
     setCreditCards([]);
+    setCardInvoices([]);
     setBoletos([]);
     setDebts([]);
     setAssets([]);
@@ -2586,6 +2664,10 @@ export default function App() {
       );
       setFeedbackBanner('Divergência resolvida com backup automático salvo antes da atualização.');
       setTimeout(() => setFeedbackBanner(null), 5000);
+    } catch (err) {
+      setStorageWarning(
+        err instanceof Error ? err.message : 'Falha ao sincronizar divergência com a nuvem.'
+      );
     } finally {
       setConflictBusy(false);
     }
@@ -2773,7 +2855,7 @@ export default function App() {
     const res = consolidateFinance({
       accounts: derivedAccounts,
       transactions,
-      creditCards,
+      creditCards: derivedCreditCards,
       boletos,
       debts,
       assets,
@@ -2784,7 +2866,7 @@ export default function App() {
       },
     });
     return res.summary.totalIncome || res.summary.expectedIncome;
-  }, [derivedAccounts, transactions, creditCards, boletos, debts, assets, salaryData, scope, period]);
+  }, [derivedAccounts, transactions, derivedCreditCards, boletos, debts, assets, salaryData, scope, period]);
 
   if (!authReady) {
     return (
@@ -2997,7 +3079,7 @@ export default function App() {
               transactions={transactions}
               accounts={derivedAccounts}
               boletos={boletos}
-              cards={creditCards}
+              cards={derivedCreditCards}
               debts={debts}
               assets={assets}
               salaryData={salaryData}
@@ -3070,7 +3152,7 @@ export default function App() {
               accounts={derivedAccounts}
               transactions={transactions}
               boletos={boletos}
-              creditCards={creditCards}
+              creditCards={derivedCreditCards}
               categoryRules={categoryRules}
               selectedAccountId={selectedAccountIdForAnalytics}
               onClearSelectedAccount={() => setSelectedAccountIdForAnalytics(null)}
@@ -3095,7 +3177,8 @@ export default function App() {
 
           {currentTab === 'cards' && (
             <CardsView
-              cards={creditCards}
+              cards={derivedCreditCards}
+              cardInvoices={cardInvoices}
               accounts={derivedAccounts}
               transactions={transactions}
               categoryRules={categoryRules}
@@ -3184,7 +3267,7 @@ export default function App() {
           {(currentTab === 'imports' || currentTab === 'extractions') && (
             <ExtractionsHubView
               accounts={derivedAccounts}
-              creditCards={creditCards}
+              creditCards={derivedCreditCards}
               assets={assets}
               debts={debts}
               transactions={transactions}
@@ -3215,7 +3298,7 @@ export default function App() {
             <NotificationInbox
               items={notificationItems}
               accounts={derivedAccounts}
-              creditCards={creditCards}
+              creditCards={derivedCreditCards}
               settings={notificationSettings}
               permissionStatus={notificationPermissionStatus}
               syncing={syncingNotifications}
@@ -3234,7 +3317,7 @@ export default function App() {
               transactions={transactions}
               boletos={boletos}
               accounts={derivedAccounts}
-              cards={creditCards}
+              cards={derivedCreditCards}
               debts={debts}
               scope={scope}
               period={period}
@@ -3248,7 +3331,7 @@ export default function App() {
               boletos={boletos}
               debts={debts}
               assets={assets}
-              creditCards={creditCards}
+              creditCards={derivedCreditCards}
               salaryData={salaryData}
               scope={scope}
               period={period}

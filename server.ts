@@ -518,14 +518,15 @@ ${cleanText ? `\nTexto adicional:\n${cleanText}` : ''}`;
 Sua tarefa é analisar o documento enviado (${sanitizeTextInput(fileName || 'fatura', 150)}) e extrair todas as transações de compras, tarifas, IOF e estornos.
 
 REGRAS ESTRITAS:
-1. Ignore linhas de "Pagamento de fatura", "Pagamento recebido", "Saldo anterior", "Crédito de pagamento" ou limites disponíveis. Extraia apenas compras, tarifas, IOF e estornos.
-2. Para estornos ou descontos na fatura, retorne o valor como número negativo (ex: -50.00).
+1. Ignore linhas de "Pagamento de fatura", "Pagamento Da Fatura", "Pagamento recebido", "Saldo anterior", "Crédito de pagamento" ou limites disponíveis. Extraia apenas compras, tarifas, IOF e estornos.
+2. Para estornos ou descontos reais de loja na fatura, retorne o valor como número negativo (ex: -50.00). Nunca classifique pagamento de fatura (+ R$) como estorno nem compra.
 3. Identifique compras parceladas (ex: "LOJA X 02/10" ou "PARC 2 DE 10"), retornando "tipo": "parcelada", "parcela_atual" e "total_parcelas", e limpando o marcador de parcela do campo "descricao". Se não houver indicação de parcela, defina "tipo": "avista", "parcela_atual": 1 e "total_parcelas": 1.
-4. Classifique cada item EXCLUSIVAMENTE em uma das seguintes categorias: ${INVOICE_AUDITOR_CATEGORIES.join(', ')}.
-5. Nunca invente valores ou datas. Retorne EXCLUSIVAMENTE um JSON válido seguindo o schema.`;
+4. Remova sufixos de cidade colados ao nome (ex: PARAGOMINASBRA -> vazio) no campo "descricao".
+5. Classifique cada item EXCLUSIVAMENTE em uma das seguintes categorias: ${INVOICE_AUDITOR_CATEGORIES.join(', ')}.
+6. Nunca invente valores ou datas. Retorne EXCLUSIVAMENTE um JSON válido seguindo o schema.`;
 
       const promptLines = [
-        'Extraia resumo_fatura (vencimento YYYY-MM-DD ou null, e valor_total_identificado) e a lista transacoes conforme as regras estritas.',
+        'Extraia resumo_fatura (vencimento YYYY-MM-DD ou null, valor_total_identificado, e quando visíveis no cabeçalho: periodo_inicio, fechamento, proximo_fechamento, pagamento_minimo, limite_total, limite_utilizado) e a lista transacoes conforme as regras estritas.',
       ];
       if (decodedCsvText.trim()) {
         promptLines.push(`Conteúdo CSV da fatura:\n${sanitizeTextInput(decodedCsvText, 55000)}`);
@@ -554,6 +555,24 @@ REGRAS ESTRITAS:
                         description: 'Data de vencimento YYYY-MM-DD ou null',
                       },
                       valor_total_identificado: { type: Type.NUMBER },
+                      periodo_inicio: {
+                        type: Type.STRING,
+                        nullable: true,
+                        description: 'Data inicial do período da fatura YYYY-MM-DD ou null',
+                      },
+                      fechamento: {
+                        type: Type.STRING,
+                        nullable: true,
+                        description: 'Data de fechamento YYYY-MM-DD ou null',
+                      },
+                      proximo_fechamento: {
+                        type: Type.STRING,
+                        nullable: true,
+                        description: 'Data do próximo fechamento YYYY-MM-DD ou null',
+                      },
+                      pagamento_minimo: { type: Type.NUMBER, nullable: true },
+                      limite_total: { type: Type.NUMBER, nullable: true },
+                      limite_utilizado: { type: Type.NUMBER, nullable: true },
                     },
                     required: ['vencimento', 'valor_total_identificado'],
                   },

@@ -46,10 +46,15 @@ service cloud.firestore {
 
     function preservesImmutableOwnerAndCreated(uid, docId) {
       return request.resource.data.ownerUid == uid
-        && request.resource.data.ownerUid == resource.data.ownerUid
+        && (!('ownerUid' in resource.data) || request.resource.data.ownerUid == resource.data.ownerUid)
         && request.resource.data.id == docId
-        && request.resource.data.id == resource.data.id
-        && request.resource.data.createdAt == resource.data.createdAt;
+        && (!('id' in resource.data) || request.resource.data.id == resource.data.id)
+        && (
+          request.resource.data.createdAt == resource.data.createdAt
+          || !('createdAt' in resource.data)
+          || !(resource.data.createdAt is string)
+          || resource.data.createdAt.size() < 10
+        );
     }
 
     function hasValidBaseEntity(data, uid, docId) {
@@ -415,8 +420,13 @@ service cloud.firestore {
       allow update: if isVerifiedOwner(uid)
         && isValidId(uid)
         && isValidUserProfile(request.resource.data, uid)
-        && request.resource.data.uid == resource.data.uid
-        && request.resource.data.createdAt == resource.data.createdAt;
+        && (!('uid' in resource.data) || request.resource.data.uid == resource.data.uid)
+        && (
+          request.resource.data.createdAt == resource.data.createdAt
+          || !('createdAt' in resource.data)
+          || !(resource.data.createdAt is string)
+          || resource.data.createdAt.size() < 10
+        );
       allow delete: if isVerifiedOwner(uid) && isValidId(uid);
 
       match /accounts/{accountId} {

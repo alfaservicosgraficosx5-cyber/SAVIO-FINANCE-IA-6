@@ -17,11 +17,15 @@ import {
   type MoneyCents,
 } from '../money/money';
 import { addMonthsLocal, normalizeToIsoDate, todayLocal } from '../../utils/dateUtils';
+import { isCardBillPaymentText } from '../accounts/BalanceCalculator';
 import { generateEntityId } from '../common/id';
 import { categorizeTransactionDescription } from '../transactions/CategorizationService';
-import { computeCardImportHash } from './cardImportHash';
+import { computeCardImportHash, stripGluedCitySuffix } from './cardImportHash';
 import {
+  addMonthsToYm,
   computeBillingCycleDates,
+  computeCycleClosingAndDueForYm,
+  parseCardInstallmentMarker,
   type CardEntryKind,
   type MappedCardSpreadsheetRow,
 } from './CardLedgerService';
@@ -57,6 +61,12 @@ export const AuditedInvoiceTransactionSchema = z.object({
 export const AuditedInvoiceSummarySchema = z.object({
   vencimento: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().default(null),
   valor_total_identificado: z.number().finite().default(0),
+  periodo_inicio: z.string().nullable().optional(),
+  fechamento: z.string().nullable().optional(),
+  proximo_fechamento: z.string().nullable().optional(),
+  pagamento_minimo: z.number().finite().nullable().optional(),
+  limite_total: z.number().finite().nullable().optional(),
+  limite_utilizado: z.number().finite().nullable().optional(),
 });
 
 export const AuditedInvoiceResultSchema = z.object({
@@ -89,27 +99,22 @@ export interface MappedAuditedCardRow extends MappedCardSpreadsheetRow {
 }
 
 const IGNORED_INVOICE_LINE_PATTERNS: RegExp[] = [
-  /\bpagamento\s*(?:de\s*)?fatura\b/i,
-  /\bpgto\s*(?:de\s*)?fatura\b/i,
-  /\bpagamento\s*recebido\b/i,
-  /\bpagamento\s*efetuado\b/i,
-  /\bcr[eé]dito\s*(?:de\s*)?pagamento\b/i,
-  /\bsaldo\s*anterior\b/i,
-  /\bsaldo\s*em\s*aberto\b/i,
-  /\blimite\s*(?:total|dispon[ií]vel|de\s*cr[eé]dito|saque)\b/i,
-  /\btotal\s*da\s*fatura\b/i,
-  /\bvalor\s*da\s*fatura\b/i,
+  /\bsaldo\s*(?:anterior|em\s*aberto|rotativo|financiado|para\s*pr[oó]xim[ao]\s*fatura)\b/i,
+  /\blimite\s*(?:total|dispon[ií]vel|utilizado|de\s*cr[eé]dito|saque|parcelamento)\b/i,
+  /\b(?:valor\s*(?:total\s*)?(?:da\s*)?fatura|total\s*(?:da\s*)?fatura)\b/i,
   /\bpagamento\s*m[ií]nimo\b/i,
   /\bencargos\s*rotativo/i,
   /\bfatura\s*anterior\b/i,
   /\bdeb\.?\s*autom[aá]tico\s*fatura\b/i,
+  /\bcr[eé]dito\s*(?:em\s*|de\s*|na\s*)?fatura\b/i,
 ];
 
 export function shouldIgnoreInvoiceLine(description: string): boolean {
   const clean = (description || '').trim();
   if (!clean) return true;
+  if (isCardBillPaymentText(clean)) return true;
   // Never ignore IOF, anuidade, juros, or legitimate store reversals
-  if (/\b(?:iof|tarifa|anuidade|estorno|reembolso|cashback|devolu[cç][aã]o)\b/i.test(clean)) {
+  if (/\b(?:iof|tarifa|anuidade|estorno|reembolso|cashback|devolu[cç][aã]o|chargeback)\b/i.test(clean)) {
     return false;
   }
   return IGNORED_INVOICE_LINE_PATTERNS.some((re) => re.test(clean));
@@ -123,13 +128,15 @@ export function cleanEstablishmentName(raw: string): string {
 
   // Strip explicit installment markers when extracting clean establishment name
   out = out
-    .replace(/\bparc(?:ela)?\.?\s*\d{1,2}\s*(?:de|\/)\s*\d{1,2}\b/gi, '')
-    .replace(/\(\s*\d{1,2}\s*\/\s*\d{1,2}\s*\)/g, '')
+    .replace(/\bparc(?:ela)?\.?\s*\d{1,2}\s*(?:de|\/|-)\s*\d{1,2}\b/gi, '')
+    .replace(/\(\s*\d{1,2}\s*(?:\/|de)\s*\d{1,2}\s*\)/gi, '')
     .replace(/\b\d{1,2}\s*\/\s*\d{1,2}\b\s*$/g, '')
     .replace(/\*+/g, ' ')
     .replace(/\s+-\s*$/, '')
     .replace(/\s+/g, ' ')
     .trim();
+
+  out = stripGluedCitySuffix(out);
 
   return out || (raw || '').trim() || 'Estabelecimento não identificado';
 }
@@ -141,23 +148,14 @@ export function extractInstallmentInfo(description: string): {
   cleanDescription: string;
 } {
   const raw = (description || '').trim();
-  // Match "PARC 2 DE 10", "PARCELA 02/10", "02 de 10", "02/10" (avoiding full dates DD/MM/YYYY)
-  const parcDeMatch = raw.match(/\bparc(?:ela)?\.?\s*(\d{1,2})\s*(?:de|\/)\s*(\d{1,2})\b/i);
-  const slashOrDeMatch =
-    parcDeMatch ||
-    raw.match(/(?:^|\s|\()(\d{1,2})\s*(?:\/|de)\s*(\d{1,2})(?!\/\d)(?:\s|\)|$)/i);
-
-  if (slashOrDeMatch) {
-    const cur = Number(slashOrDeMatch[1]);
-    const tot = Number(slashOrDeMatch[2]);
-    if (cur >= 1 && tot > 1 && tot <= 48 && cur <= tot) {
-      return {
-        tipo: 'parcelada',
-        parcela_atual: cur,
-        total_parcelas: tot,
-        cleanDescription: cleanEstablishmentName(raw),
-      };
-    }
+  const parsed = parseCardInstallmentMarker({ description: raw });
+  if (parsed.isInstallment && parsed.installmentCurrent && parsed.installmentTotal) {
+    return {
+      tipo: 'parcelada',
+      parcela_atual: parsed.installmentCurrent,
+      total_parcelas: parsed.installmentTotal,
+      cleanDescription: cleanEstablishmentName(raw),
+    };
   }
 
   return {
@@ -311,11 +309,35 @@ export function sanitizeAuditedInvoiceResult(raw: unknown): AuditedInvoiceResult
   const vencimento = baseObj.resumo_fatura.vencimento
     ? normalizeToIsoDate(baseObj.resumo_fatura.vencimento)
     : null;
+  const periodoInicio = baseObj.resumo_fatura.periodo_inicio
+    ? normalizeToIsoDate(baseObj.resumo_fatura.periodo_inicio)
+    : null;
+  const fechamento = baseObj.resumo_fatura.fechamento
+    ? normalizeToIsoDate(baseObj.resumo_fatura.fechamento)
+    : null;
+  const proximoFechamento = baseObj.resumo_fatura.proximo_fechamento
+    ? normalizeToIsoDate(baseObj.resumo_fatura.proximo_fechamento)
+    : null;
+
+  const sanitizeOptNum = (v: unknown): number | null =>
+    typeof v === 'number' && Number.isFinite(v) && v > 0 ? Number(v.toFixed(2)) : null;
 
   return {
     resumo_fatura: {
       vencimento,
       valor_total_identificado: totalIdentificado,
+      ...(periodoInicio ? { periodo_inicio: periodoInicio } : {}),
+      ...(fechamento ? { fechamento } : {}),
+      ...(proximoFechamento ? { proximo_fechamento: proximoFechamento } : {}),
+      ...(sanitizeOptNum(baseObj.resumo_fatura.pagamento_minimo) !== null
+        ? { pagamento_minimo: sanitizeOptNum(baseObj.resumo_fatura.pagamento_minimo) }
+        : {}),
+      ...(sanitizeOptNum(baseObj.resumo_fatura.limite_total) !== null
+        ? { limite_total: sanitizeOptNum(baseObj.resumo_fatura.limite_total) }
+        : {}),
+      ...(sanitizeOptNum(baseObj.resumo_fatura.limite_utilizado) !== null
+        ? { limite_utilizado: sanitizeOptNum(baseObj.resumo_fatura.limite_utilizado) }
+        : {}),
     },
     transacoes: cleanTxs,
   };
@@ -369,6 +391,131 @@ function parseFlexibleInvoiceDate(raw: string, fallbackYear: string): string | n
   return null;
 }
 
+export interface ExtractedInvoiceHeaderMetadata {
+  dueDate: string | null;
+  periodStart: string | null;
+  closingDate: string | null;
+  nextClosingDate: string | null;
+  reportedTotal: number;
+  minimumPayment: number | null;
+  creditLimit: number | null;
+  usedLimit: number | null;
+}
+
+export function extractInvoiceHeaderMetadata(text: string): ExtractedInvoiceHeaderMetadata {
+  const lines = (text || '').split(/\r?\n/).map((l) => l.replace(/\s+/g, ' ').trim());
+  const headText = lines.slice(0, 45).join('\n');
+
+  let dueDate: string | null = null;
+  let periodStart: string | null = null;
+  let closingDate: string | null = null;
+  let nextClosingDate: string | null = null;
+  let reportedTotal = 0;
+  let minimumPayment: number | null = null;
+  let creditLimit: number | null = null;
+  let usedLimit: number | null = null;
+
+  const amtRegex = /([+-]?\s*(?:R\$\s*)?\d{1,3}(?:\.\d{3})*,\d{2}|[+-]?\s*(?:R\$\s*)?\d+\.\d{2})/i;
+
+  for (const line of lines.slice(0, 45)) {
+    if (!dueDate && /\b(?:vencimento|vence\s*em|data\s*de\s*vencimento)\b/i.test(line)) {
+      const m = line.match(/(\d{2}\/\d{2}\/\d{4}|\d{4}-\d{2}-\d{2})/);
+      if (m) dueDate = normalizeToIsoDate(m[1]);
+    }
+
+    if (!periodStart) {
+      const pMatch = line.match(
+        /(?:per[ií]odo|ciclo|de)\s*:?\s*(\d{2}\/\d{2}\/\d{4}|\d{4}-\d{2}-\d{2})\s*(?:a|at[eé]|-)\s*(\d{2}\/\d{2}\/\d{4}|\d{4}-\d{2}-\d{2})/i
+      );
+      if (pMatch) {
+        periodStart = normalizeToIsoDate(pMatch[1]);
+        if (!closingDate) closingDate = normalizeToIsoDate(pMatch[2]);
+      }
+    }
+
+    if (
+      !nextClosingDate &&
+      /\b(?:pr[oó]xim[ao]\s*fechamento|pr[oó]xima\s*fatura\s*fecha)\b/i.test(line)
+    ) {
+      const m = line.match(/(\d{2}\/\d{2}\/\d{4}|\d{4}-\d{2}-\d{2})/);
+      if (m) nextClosingDate = normalizeToIsoDate(m[1]);
+    } else if (
+      !closingDate &&
+      /\b(?:fechamento|data\s*de\s*fechamento|fatura\s*fecha)\b/i.test(line)
+    ) {
+      const m = line.match(/(\d{2}\/\d{2}\/\d{4}|\d{4}-\d{2}-\d{2})/);
+      if (m) closingDate = normalizeToIsoDate(m[1]);
+    }
+
+    if (
+      reportedTotal === 0 &&
+      /\b(?:total\s*(?:da\s*)?fatura|valor\s*(?:total\s*)?(?:da\s*)?fatura|total\s*a\s*pagar|o\s*valor\s*da\s*sua\s*fatura\s*[eé])\b/i.test(
+        line
+      )
+    ) {
+      const m = line.match(amtRegex);
+      if (m) {
+        const n = parseBrazilianAmountNumber(m[1]);
+        if (n !== null && n > 0) reportedTotal = Math.abs(n);
+      }
+    }
+
+    if (
+      minimumPayment === null &&
+      /\b(?:pagamento\s*m[ií]nimo|pgto\s*m[ií]nimo|m[ií]nimo)\b/i.test(line)
+    ) {
+      const m = line.match(amtRegex);
+      if (m) {
+        const n = parseBrazilianAmountNumber(m[1]);
+        if (n !== null && n > 0) minimumPayment = Math.abs(n);
+      }
+    }
+
+    if (
+      creditLimit === null &&
+      /\b(?:limite\s*(?:total|do\s*cart[aã]o|de\s*cr[eé]dito|atual))\b/i.test(line)
+    ) {
+      const m = line.match(amtRegex);
+      if (m) {
+        const n = parseBrazilianAmountNumber(m[1]);
+        if (n !== null && n > 0) creditLimit = Math.abs(n);
+      }
+    }
+
+    if (
+      usedLimit === null &&
+      /\b(?:limite\s*utilizado|valor\s*utilizado|total\s*utilizado|utilizado)\b/i.test(line)
+    ) {
+      const m = line.match(amtRegex);
+      if (m) {
+        const n = parseBrazilianAmountNumber(m[1]);
+        if (n !== null && n > 0) usedLimit = Math.abs(n);
+      }
+    }
+  }
+
+  // Fallback combined "Limite R$ X ... Utilizado R$ Y" on single header text
+  if (creditLimit === null) {
+    const m = headText.match(/limite(?:\s+do\s+cart[aã]o|\s+total)?\s*:?\s*R\$\s*(\d{1,3}(?:\.\d{3})*,\d{2})/i);
+    if (m) creditLimit = parseBrazilianAmountNumber(m[1]);
+  }
+  if (usedLimit === null) {
+    const m = headText.match(/utilizado\s*:?\s*R\$\s*(\d{1,3}(?:\.\d{3})*,\d{2})/i);
+    if (m) usedLimit = parseBrazilianAmountNumber(m[1]);
+  }
+
+  return {
+    dueDate,
+    periodStart,
+    closingDate,
+    nextClosingDate,
+    reportedTotal,
+    minimumPayment,
+    creditLimit,
+    usedLimit,
+  };
+}
+
 export function auditCardCsvContent(
   csvText: string,
   _fileName?: string
@@ -386,15 +533,8 @@ export function auditCardCsvContent(
     };
   }
 
-  // Try extracting vencimento from metadata header lines if present
-  let detectedDueDate: string | null = null;
-  for (const line of lines.slice(0, 8)) {
-    const dueMatch = line.match(/vencimento[^0-9]*(\d{2}\/\d{2}\/\d{4}|\d{4}-\d{2}-\d{2})/i);
-    if (dueMatch) {
-      detectedDueDate = normalizeToIsoDate(dueMatch[1]);
-      if (detectedDueDate) break;
-    }
-  }
+  const headerMeta = extractInvoiceHeaderMetadata(cleanText);
+  const detectedDueDate = headerMeta.dueDate;
 
   // Detect delimiter from first 5 non-empty lines
   const sample = lines.slice(0, 5).join('\n');
@@ -485,9 +625,18 @@ export function auditCardCsvContent(
   return sanitizeAuditedInvoiceResult({
     resumo_fatura: {
       vencimento: detectedDueDate,
-      valor_total_identificado: Number(
-        rawTxs.reduce((acc, t) => acc + t.valor, 0).toFixed(2)
-      ),
+      valor_total_identificado:
+        headerMeta.reportedTotal > 0
+          ? headerMeta.reportedTotal
+          : Number(rawTxs.reduce((acc, t) => acc + t.valor, 0).toFixed(2)),
+      ...(headerMeta.periodStart ? { periodo_inicio: headerMeta.periodStart } : {}),
+      ...(headerMeta.closingDate ? { fechamento: headerMeta.closingDate } : {}),
+      ...(headerMeta.nextClosingDate ? { proximo_fechamento: headerMeta.nextClosingDate } : {}),
+      ...(headerMeta.minimumPayment !== null
+        ? { pagamento_minimo: headerMeta.minimumPayment }
+        : {}),
+      ...(headerMeta.creditLimit !== null ? { limite_total: headerMeta.creditLimit } : {}),
+      ...(headerMeta.usedLimit !== null ? { limite_utilizado: headerMeta.usedLimit } : {}),
     },
     transacoes: rawTxs,
   });
@@ -561,7 +710,7 @@ export function mapAuditedInvoiceToCardRows(params: {
   const existingImportHashes = new Set(
     cardExisting.map((t) => t.import_hash).filter(Boolean) as string[]
   );
-  const seenInBatch = new Set<string>();
+  const seenKeyCountsInBatch = new Map<string, number>();
   const seenHashesInBatch = new Set<string>();
 
   return audited.transacoes.map((tx, idx) => {
@@ -586,33 +735,48 @@ export function mapAuditedInvoiceToCardRows(params: {
       : tx.descricao;
 
     const cleanKeyDesc = displayDesc.trim().toLowerCase().replace(/\s+/g, ' ');
-    const keyBase = `${targetCard.id}|${tx.data}|${cardEntryKind}|${amountCents}|${cleanKeyDesc}`;
+    const instKeyPart = isInstallment ? `${tx.parcela_atual}/${tx.total_parcelas}` : 'avista';
+    const keyBase = `${targetCard.id}|${tx.data}|${cardEntryKind}|${amountCents}|${instKeyPart}|${cleanKeyDesc}`;
     let h = 2166136261;
     for (let i = 0; i < keyBase.length; i += 1) {
       h ^= keyBase.charCodeAt(i);
       h = Math.imul(h, 16777619);
     }
-    const idempotencyKey = `card-audit-${(h >>> 0).toString(16)}`;
+    const baseIdempotencyKey = `card-audit-${(h >>> 0).toString(16)}`;
+    const prevBatchCount = seenKeyCountsInBatch.get(baseIdempotencyKey) || 0;
+    seenKeyCountsInBatch.set(baseIdempotencyKey, prevBatchCount + 1);
+    const idempotencyKey =
+      prevBatchCount > 0 ? `${baseIdempotencyKey}#${prevBatchCount + 1}` : baseIdempotencyKey;
+
     const importHash = computeCardImportHash({
       cardId: targetCard.id,
       date: tx.data,
       amountCents: amountCents as number,
       cleanDescription: tx.descricao,
       direction,
+      installmentCurrent: isInstallment ? tx.parcela_atual : undefined,
+      installmentTotal: isInstallment ? tx.total_parcelas : undefined,
     });
 
-    const dupBySha = existingImportHashes.has(importHash) || seenHashesInBatch.has(importHash);
-    const dupByKey = existingKeys.has(idempotencyKey);
-    const dupByHeuristic = cardExisting.some(
-      (existing) =>
-        existing.date === tx.data &&
-        getTransactionAmountCents(existing) === amountCents &&
-        existing.description.trim().toLowerCase() === cleanKeyDesc
-    );
-    const dupInside = seenInBatch.has(idempotencyKey);
-    seenInBatch.add(idempotencyKey);
+    const dupByExistingSha = existingImportHashes.has(importHash);
+    const dupByKey = existingKeys.has(baseIdempotencyKey);
+    const dupByHeuristic = cardExisting.some((existing) => {
+      if (existing.date !== tx.data || getTransactionAmountCents(existing) !== amountCents) {
+        return false;
+      }
+      if (existing.description.trim().toLowerCase() !== cleanKeyDesc) return false;
+      if (isInstallment) {
+        return (
+          (existing.installmentCurrent || 1) === tx.parcela_atual &&
+          (existing.installmentTotal || 1) === tx.total_parcelas
+        );
+      }
+      return true;
+    });
+    const dupInside = seenHashesInBatch.has(importHash) || prevBatchCount > 0;
     seenHashesInBatch.add(importHash);
-    const isDuplicate = dupBySha || dupByKey || dupByHeuristic || dupInside;
+    const isConfirmedDuplicate = dupByExistingSha || dupByKey || dupByHeuristic;
+    const isPossibleDuplicate = !isConfirmedDuplicate && dupInside;
 
     const autoClassified = categorizeTransactionDescription({
       description: tx.descricao,
@@ -649,19 +813,23 @@ export function mapAuditedInvoiceToCardRows(params: {
       importHash,
       import_hash: importHash,
       idempotencyKey,
-      isDuplicate,
-      duplicateReason: dupBySha
+      isDuplicate: isConfirmedDuplicate,
+      isPossibleDuplicate,
+      duplicateWarning: isPossibleDuplicate
+        ? 'Compra com mesmo valor e descrição nesta data — confira se não são duas compras reais'
+        : undefined,
+      duplicateReason: dupByExistingSha
         ? 'Já importado (SHA-256 idempotente)'
         : dupByKey
           ? 'Lançamento já auditado neste cartão'
           : dupByHeuristic
             ? 'Compra equivalente já lançada nesta data'
-            : dupInside
-              ? 'Linha duplicada nesta fatura'
+            : isPossibleDuplicate
+              ? 'Possível compra repetida nesta data — mantida para revisão'
               : undefined,
       hasValidationError: amountCents <= 0,
       validationError: amountCents <= 0 ? 'Valor zerado ou inválido' : undefined,
-      selected: !isDuplicate && amountCents > 0,
+      selected: !isConfirmedDuplicate && amountCents > 0,
     };
   });
 }
@@ -706,6 +874,12 @@ export function buildAuditedCardTransactions(params: {
     if (!row.selected || row.hasValidationError || row.amountCents <= 0) continue;
 
     const cleanMerchant = cleanEstablishmentName(row.description);
+    const isInstallment =
+      row.cardEntryKind === 'INSTALLMENT' &&
+      (row.totalParcelas > 1 || (row.installmentTotal ?? 1) > 1);
+    const curParc = row.installmentCurrent || row.parcelaAtual || 1;
+    const totParc = row.installmentTotal || row.totalParcelas || 1;
+
     const rowHash =
       row.importHash ||
       row.import_hash ||
@@ -715,9 +889,11 @@ export function buildAuditedCardTransactions(params: {
         amountCents: row.amountCents as number,
         cleanDescription: cleanMerchant,
         direction: row.direction,
+        installmentCurrent: isInstallment ? curParc : undefined,
+        installmentTotal: isInstallment ? totParc : undefined,
       });
 
-    if (existingHashes.has(rowHash)) continue;
+    if (!row.isPossibleDuplicate && existingHashes.has(rowHash)) continue;
     existingHashes.add(rowHash);
 
     const baseDate = row.postingDate || row.date;
@@ -726,11 +902,6 @@ export function buildAuditedCardTransactions(params: {
       targetCard.closingDay,
       targetCard.dueDay
     );
-    const isInstallment =
-      row.cardEntryKind === 'INSTALLMENT' &&
-      (row.totalParcelas > 1 || (row.installmentTotal ?? 1) > 1);
-    const curParc = row.installmentCurrent || row.parcelaAtual || 1;
-    const totParc = row.installmentTotal || row.totalParcelas || 1;
     const groupId = isInstallment ? generateEntityId('cinst-audit') : undefined;
     const resolvedEntity: EntityId = row.profile || targetCard.entityId;
 
@@ -772,17 +943,26 @@ export function buildAuditedCardTransactions(params: {
       for (let nextParc = curParc + 1; nextParc <= totParc; nextParc += 1) {
         const monthOffset = nextParc - curParc;
         const futurePostingDate = addMonthsLocal(baseDate, monthOffset);
-        const futureCycle = computeBillingCycleDates(
-          futurePostingDate,
+        const futureCycleObj = addMonthsToYm(baseCycle.cycleYm, monthOffset);
+        const futureCycleDates = computeCycleClosingAndDueForYm(
+          futureCycleObj.year,
+          futureCycleObj.month,
           targetCard.closingDay,
           targetCard.dueDay
         );
+        const futureCycle = {
+          cycleYm: futureCycleObj.ym,
+          closingDate: futureCycleDates.closingDate,
+          dueDate: futureCycleDates.dueDate,
+        };
         const futureHash = computeCardImportHash({
           cardId: targetCard.id,
           date: futurePostingDate,
           amountCents: row.amountCents as number,
           cleanDescription: cleanMerchant,
           direction: 'EXPENSE',
+          installmentCurrent: nextParc,
+          installmentTotal: totParc,
         });
         const futureKey = `card-audit-fut-${targetCard.id}-${purchaseOriginalDate}-${row.amountCents}-${cleanMerchantNorm}-${nextParc}of${totParc}`;
         const tupleKey = `${targetCard.id}|${row.amountCents}|${cleanMerchantNorm}|${nextParc}/${totParc}`;

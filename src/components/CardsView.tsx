@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Account,
+  CardInvoice,
   CategoryRule,
   CreditCard as CreditCardType,
   Transaction,
 } from '../types';
+import { calculateCardAnalytics } from '../domain/cards/CardAnalyticsService';
 import { addMoney, fromCents, parseMoneyInput, subtractMoney, toCents } from '../domain/money/money';
 import { todayLocal } from '../utils/dateUtils';
 import { formatarValor } from '../utils/formatters';
@@ -48,6 +50,7 @@ type CardWorkspaceTab =
 
 interface CardsViewProps {
   cards: CreditCardType[];
+  cardInvoices?: CardInvoice[];
   accounts: Account[];
   transactions?: Transaction[];
   categoryRules?: CategoryRule[];
@@ -63,7 +66,22 @@ interface CardsViewProps {
   onDeleteTransaction?: (id: string) => void;
   onCommitCardImport?: (
     items: Omit<Transaction, 'id'>[],
-    meta: { fileName: string; batchFingerprint: string; cardId: string }
+    meta: {
+      fileName: string;
+      batchFingerprint: string;
+      cardId: string;
+      invoiceMeta?: {
+        cycleYm?: string;
+        periodStart?: string | null;
+        closingDate?: string | null;
+        dueDate?: string | null;
+        nextClosingDate?: string | null;
+        totalAmount?: number;
+        minimumPayment?: number | null;
+        creditLimit?: number | null;
+        usedLimit?: number | null;
+      };
+    }
   ) => { acceptedCount: number; skippedDuplicatesCount: number };
   onUpsertCategoryRules?: (rules: CategoryRule[]) => void;
   onEditTransaction?: (tx: Transaction) => void;
@@ -72,6 +90,7 @@ interface CardsViewProps {
 
 export const CardsView: React.FC<CardsViewProps> = ({
   cards,
+  cardInvoices = [],
   accounts,
   transactions = [],
   categoryRules = [],
@@ -599,6 +618,7 @@ export const CardsView: React.FC<CardsViewProps> = ({
             <CreditCardAnalytics
               card={activeCard}
               transactions={transactions}
+              cardInvoices={cardInvoices}
               onBack={() => setWorkspaceTab('CALENDAR')}
               onPayInvoice={(card) => openPayModal(card)}
               onEditTransaction={handleOpenEditEntry}
@@ -662,11 +682,10 @@ export const CardsView: React.FC<CardsViewProps> = ({
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {cards.map((card) => {
-              const limitCents = toCents(card.limit);
-              const invoiceCents = toCents(card.currentInvoiceAmount);
-              const available = Math.max(0, fromCents(subtractMoney(limitCents, invoiceCents)));
-              const usagePct =
-                limitCents > 0 ? Math.min(100, Math.round((invoiceCents / limitCents) * 100)) : 0;
+              const cardAnalytics = calculateCardAnalytics(card, transactions, {}, cardInvoices);
+              const { totalLimit, availableLimit, usagePercentage } = cardAnalytics.limitAnalysis;
+              const usagePct = Math.min(100, Math.round(usagePercentage));
+              const currentBill = cardAnalytics.currentBillAmount;
 
               return (
                 <div
@@ -734,13 +753,13 @@ export const CardsView: React.FC<CardsViewProps> = ({
                       <div className="flex justify-between">
                         <span className="text-[#64748B] dark:text-slate-400">Limite total:</span>
                         <span className="font-money font-bold text-[#0F172A] dark:text-slate-200">
-                          {formatarValor(card.limit, hideValues)}
+                          {formatarValor(totalLimit, hideValues)}
                         </span>
                       </div>
                       <div className="flex justify-between">
                         <span className="text-[#64748B] dark:text-slate-400">Disponível:</span>
                         <span className="font-money font-bold text-[#059669] dark:text-[#10B981]">
-                          {formatarValor(available, hideValues)}
+                          {formatarValor(availableLimit, hideValues)}
                         </span>
                       </div>
                       <div className="w-full bg-slate-100 dark:bg-slate-800 h-2 rounded-full overflow-hidden">
@@ -764,22 +783,27 @@ export const CardsView: React.FC<CardsViewProps> = ({
                     <div className="flex items-center justify-between gap-2">
                       <div>
                         <small className="text-[11px] text-slate-400 block">
-                          {card.status === 'PAID' ? 'Fatura quitada' : 'Fatura atual em aberto'}
+                          {currentBill === 0 ? 'Fatura quitada' : 'Fatura atual em aberto'}
                         </small>
                         <span
                           className={`font-money text-base font-extrabold ${
-                            card.currentInvoiceAmount > 0
+                            currentBill > 0
                               ? 'text-red-700 dark:text-red-400'
                               : 'text-[#059669] dark:text-[#10B981]'
                           }`}
                         >
-                          {formatarValor(card.currentInvoiceAmount, hideValues)}
+                          {formatarValor(currentBill, hideValues)}
                         </span>
+                        {cardAnalytics.nextBillEstimate > 0 && (
+                          <small className="text-[10px] text-amber-700 dark:text-amber-300 block font-semibold">
+                            Próx. fatura: {formatarValor(cardAnalytics.nextBillEstimate, hideValues)}
+                          </small>
+                        )}
                       </div>
-                      {card.currentInvoiceAmount > 0 && (
+                      {currentBill > 0 && (
                         <button
                           type="button"
-                          onClick={() => openPayModal(card)}
+                          onClick={() => openPayModal({ ...card, currentInvoiceAmount: currentBill })}
                           className="px-3.5 min-h-10 bg-[#061E3E] dark:bg-[#059669] text-white rounded-xl text-xs font-semibold hover:bg-[#0F172A] dark:hover:bg-emerald-700 transition-colors cursor-pointer"
                         >
                           Pagar Fatura

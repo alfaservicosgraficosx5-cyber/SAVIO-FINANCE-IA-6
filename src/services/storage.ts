@@ -8,6 +8,7 @@ export const STORAGE_KEYS = {
   transactions: 'finance_ia_transactions',
   accounts: 'finance_ia_accounts',
   cards: 'finance_ia_cards',
+  cardInvoices: 'finance_ia_card_invoices',
   boletos: 'finance_ia_boletos',
   debts: 'finance_ia_debts',
   assets: 'finance_ia_assets',

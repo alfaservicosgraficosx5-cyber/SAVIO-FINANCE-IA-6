@@ -153,7 +153,22 @@ interface ExtractionsHubViewProps {
   ) => { acceptedCount: number; skippedDuplicatesCount: number };
   onCommitCardImport?: (
     items: Omit<Transaction, 'id'>[],
-    meta: { fileName: string; batchFingerprint: string; cardId: string }
+    meta: {
+      fileName: string;
+      batchFingerprint: string;
+      cardId: string;
+      invoiceMeta?: {
+        cycleYm?: string;
+        periodStart?: string | null;
+        closingDate?: string | null;
+        dueDate?: string | null;
+        nextClosingDate?: string | null;
+        totalAmount?: number;
+        minimumPayment?: number | null;
+        creditLimit?: number | null;
+        usedLimit?: number | null;
+      };
+    }
   ) => { acceptedCount: number; skippedDuplicatesCount: number };
   onNavigateModule?: (tab: string) => void;
 }

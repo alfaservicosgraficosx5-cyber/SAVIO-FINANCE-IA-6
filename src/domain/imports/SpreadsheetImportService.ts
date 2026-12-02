@@ -44,6 +44,12 @@ export interface SpreadsheetColumnMapping {
   categoryCol: number; // -1 if unused
   notesCol: number; // -1 if unused
   externalIdCol: number; // -1 if unused
+  installmentCol?: number; // -1 if unused ("Parcela" e.g. 1/3 or current)
+  installmentTotalCol?: number; // -1 if unused ("Total Parcelas")
+  statusCol?: number; // -1 if unused ("Situação" / "Status")
+  cycleCol?: number; // -1 if unused ("Ciclo (YYYY-MM)")
+  closingDateCol?: number; // -1 if unused ("Fechamento")
+  dueDateCol?: number; // -1 if unused ("Vencimento")
 }
 
 export interface MappedSpreadsheetRow {
@@ -61,6 +67,8 @@ export interface MappedSpreadsheetRow {
   idempotencyKey: string;
   isDuplicate: boolean;
   duplicateReason?: string;
+  isPossibleDuplicate?: boolean;
+  duplicateWarning?: string;
   hasValidationError: boolean;
   validationError?: string;
   selected: boolean;
@@ -221,10 +229,19 @@ export function autoDetectSpreadsheetColumns(rows: string[][]): SpreadsheetColum
     return -1;
   };
 
-  const dateCol = findCol([/^data$/, /\bdata\b/, /\bdate\b/, /vencimento/, /dt/]);
+  const dateCol = findCol([
+    /^data da compra$/,
+    /^data de lancamento$/,
+    /^data$/,
+    /\bdata\b/,
+    /\bdate\b/,
+    /dt/,
+    /vencimento/,
+  ]);
   const descriptionCol = findCol([
     /^descricao$/,
     /descri/,
+    /estabelecimento/,
     /historico/,
     /lancamento/,
     /memorando/,
@@ -234,11 +251,17 @@ export function autoDetectSpreadsheetColumns(rows: string[][]): SpreadsheetColum
   ]);
   const entradaCol = findCol([/^entrada/, /^credito/, /receita/]);
   const saidaCol = findCol([/^saida/, /^debito/, /despesa/]);
-  const amountCol = findCol([/^valor$/, /valor/, /amount/, /quantia/, /total/]);
+  const amountCol = findCol([/^valor/, /valor/, /amount/, /quantia/, /^total$/]);
   const typeCol = findCol([/^tipo$/, /direcao/, /natureza/, /movimentacao/]);
   const categoryCol = findCol([/^categoria$/, /categ/]);
   const notesCol = findCol([/observa/, /nota/, /notes/]);
   const externalIdCol = findCol([/e2e/, /id externo/, /codigo/, /identificador/, /documento/]);
+  const installmentCol = findCol([/^parcela$/, /^parcela atual$/, /\bparcela\b/, /\bparc\b/]);
+  const installmentTotalCol = findCol([/total\s*parcela/, /qtd\s*parcela/, /parcelas\s*totais/]);
+  const statusCol = findCol([/^situacao$/, /^status$/, /situacao/, /estado/]);
+  const cycleCol = findCol([/^ciclo/, /competencia/]);
+  const closingDateCol = findCol([/fechamento/]);
+  const dueDateCol = findCol([/vencimento/]);
 
   return {
     headerRowIndex,
@@ -251,6 +274,12 @@ export function autoDetectSpreadsheetColumns(rows: string[][]): SpreadsheetColum
     categoryCol,
     notesCol,
     externalIdCol,
+    installmentCol,
+    installmentTotalCol,
+    statusCol,
+    cycleCol,
+    closingDateCol,
+    dueDateCol,
   };
 }
 

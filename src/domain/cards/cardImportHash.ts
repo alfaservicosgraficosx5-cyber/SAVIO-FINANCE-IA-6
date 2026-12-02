@@ -98,8 +98,33 @@ export function sha256HexSync(input: string): string {
     .join('');
 }
 
-export function normalizeCardMerchantForHash(raw: string): string {
+export function stripGluedCitySuffix(raw: string): string {
   return (raw || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    // Strip multi-word merchant + glued CITY+BRA suffix (e.g., "ATACADAO PARAGOMINASBRA" -> "ATACADAO")
+    .replace(/^(.+?)\s+([a-zA-ZÀ-ÿ]{5,})bra$/i, (full, head: string, city: string) => {
+      const token = `${city}bra`;
+      if (/(?:co|o|so|li|fe|no|a|sa|pe|ca|ze|tu|ch|qu)bra$/i.test(token) && token.length <= 8) {
+        return full;
+      }
+      return head.trim();
+    })
+    // Strip standalone glued city+BRA word if single-token (e.g., "PARAGOMINASBRA" -> "PARAGOMINAS")
+    .replace(/([a-zA-ZÀ-ÿ0-9]{6,})bra$/i, (full, prefix: string) => {
+      if (/(?:co|o|so|li|fe|no|a|sa|pe|ca|ze|tu|ch|qu)bra$/i.test(full) && full.length <= 8) {
+        return full;
+      }
+      return prefix;
+    })
+    // Strip trailing "<CITY> BRA" or "<CITY> BR" when preceded by merchant words (preserves 1-word "AMAZON BR")
+    .replace(/^(.+?)\s+[A-Za-zÀ-ÿ]{5,}\s+(?:BRA|BR)$/i, '$1')
+    .trim();
+}
+
+export function normalizeCardMerchantForHash(raw: string): string {
+  const withoutCity = stripGluedCitySuffix(raw || '');
+  return withoutCity
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/\bparc(?:ela)?\.?\s*\d{1,2}\s*(?:\/|de)\s*\d{1,2}\b/gi, '')
@@ -117,12 +142,22 @@ export function computeCardImportHash(params: {
   amountCents: number;
   cleanDescription: string;
   direction?: Direction;
+  installmentCurrent?: number;
+  installmentTotal?: number;
 }): string {
   const signedCents =
     params.direction === 'INCOME'
       ? -Math.abs(Math.trunc(params.amountCents))
       : Math.abs(Math.trunc(params.amountCents));
   const cleanDesc = normalizeCardMerchantForHash(params.cleanDescription);
-  const payload = `${params.cardId.trim()}|${params.date.trim()}|${signedCents}|${cleanDesc}`;
+  const hasInstallment =
+    typeof params.installmentTotal === 'number' &&
+    params.installmentTotal > 1 &&
+    typeof params.installmentCurrent === 'number' &&
+    params.installmentCurrent >= 1;
+  const instSuffix = hasInstallment
+    ? `|${params.installmentCurrent}/${params.installmentTotal}`
+    : '';
+  const payload = `${params.cardId.trim()}|${params.date.trim()}|${signedCents}|${cleanDesc}${instSuffix}`;
   return sha256HexSync(payload);
 }

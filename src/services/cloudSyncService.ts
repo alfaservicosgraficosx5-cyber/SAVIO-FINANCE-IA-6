@@ -3,7 +3,9 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
+  getDocsFromServer,
   onSnapshot,
   query,
   setDoc,
@@ -111,6 +113,9 @@ function isValidFirestoreDocId(id: unknown): id is string {
 
 function validTimestampOrFallback(val: unknown, fallback: string): string {
   if (typeof val === 'string') {
+    if (val.length >= 10 && val.length <= 64) {
+      return val;
+    }
     const trimmed = val.trim();
     if (trimmed.length >= 10 && trimmed.length <= 64) {
       return trimmed;
@@ -449,7 +454,7 @@ export function serializeTransactionDoc(
   };
 }
 
-function serializeCreditCardDoc(
+export function serializeCreditCardDoc(
   uid: string,
   card: CreditCard,
   nowIso: string,
@@ -477,7 +482,7 @@ function serializeCreditCardDoc(
   };
 }
 
-function serializeBoletoDoc(
+export function serializeBoletoDoc(
   uid: string,
   b: Boleto,
   nowIso: string,
@@ -506,7 +511,7 @@ function serializeBoletoDoc(
   };
 }
 
-function serializeDebtDoc(
+export function serializeDebtDoc(
   uid: string,
   d: Debt,
   nowIso: string,
@@ -542,7 +547,7 @@ function serializeDebtDoc(
   };
 }
 
-function serializeAssetDoc(
+export function serializeAssetDoc(
   uid: string,
   a: Asset,
   nowIso: string,
@@ -562,7 +567,7 @@ function serializeAssetDoc(
   };
 }
 
-function serializeDocumentMetaDoc(
+export function serializeDocumentMetaDoc(
   uid: string,
   d: DocumentItem,
   nowIso: string,
@@ -591,7 +596,7 @@ function serializeDocumentMetaDoc(
   };
 }
 
-function serializeBudgetDoc(
+export function serializeBudgetDoc(
   uid: string,
   b: CategoryBudget,
   nowIso: string,
@@ -772,6 +777,23 @@ interface BatchWriteOp {
   data?: Record<string, unknown>;
 }
 
+async function commitSingleOp(op: BatchWriteOp): Promise<void> {
+  const ref = doc(firestoreDb, ...op.path);
+  try {
+    if (op.type === 'set' && op.data) {
+      await setDoc(ref, op.data);
+    } else if (op.type === 'delete') {
+      await deleteDoc(ref);
+    }
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      op.type === 'delete' ? OperationType.DELETE : OperationType.WRITE,
+      op.path.join('/')
+    );
+  }
+}
+
 async function commitOperationsInChunks(ops: BatchWriteOp[]): Promise<void> {
   for (let i = 0; i < ops.length; i += MAX_BATCH_OPERATIONS) {
     const chunk = ops.slice(i, i + MAX_BATCH_OPERATIONS);
@@ -787,8 +809,27 @@ async function commitOperationsInChunks(ops: BatchWriteOp[]): Promise<void> {
     try {
       await batch.commit();
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `users/${chunk[0]?.path[1] || 'unknown'}/batch`);
+      if (chunk.length === 1) {
+        const single = chunk[0];
+        handleFirestoreError(
+          err,
+          single.type === 'delete' ? OperationType.DELETE : OperationType.WRITE,
+          single.path.join('/')
+        );
+      }
+      // Bisect/isolate failing document so valid records succeed and the exact path is reported
+      for (const single of chunk) {
+        await commitSingleOp(single);
+      }
     }
+  }
+}
+
+async function fetchDocServerFirst(ref: ReturnType<typeof doc>) {
+  try {
+    return await getDocFromServer(ref);
+  } catch {
+    return await getDoc(ref).catch(() => null);
   }
 }
 
@@ -796,8 +837,9 @@ async function collectExistingCreatedAtMap(
   uid: string,
   colName: string
 ): Promise<Map<string, string>> {
+  const q = userOwnedSubcollectionQuery(uid, colName);
   try {
-    const snap = await getDocs(userOwnedSubcollectionQuery(uid, colName));
+    const snap = await getDocsFromServer(q).catch(() => getDocs(q));
     const map = new Map<string, string>();
     snap.docs.forEach((d) => {
       const createdAt = d.data()?.createdAt;
@@ -840,7 +882,7 @@ export async function pushDatasetToFirestore(params: {
     ruleCreated,
     settingsSnap,
   ] = await Promise.all([
-    getDoc(doc(firestoreDb, 'users', uid)).catch(() => null),
+    fetchDocServerFirst(doc(firestoreDb, 'users', uid)),
     collectExistingCreatedAtMap(uid, 'accounts'),
     collectExistingCreatedAtMap(uid, 'transactions'),
     collectExistingCreatedAtMap(uid, 'creditCards'),
@@ -848,10 +890,10 @@ export async function pushDatasetToFirestore(params: {
     collectExistingCreatedAtMap(uid, 'debts'),
     collectExistingCreatedAtMap(uid, 'assets'),
     collectExistingCreatedAtMap(uid, 'documents'),
-    getDoc(doc(firestoreDb, 'users', uid, 'salaries', 'main')).catch(() => null),
+    fetchDocServerFirst(doc(firestoreDb, 'users', uid, 'salaries', 'main')),
     collectExistingCreatedAtMap(uid, 'budgets'),
     collectExistingCreatedAtMap(uid, 'categoryRules'),
-    getDoc(doc(firestoreDb, 'users', uid, 'settings', 'preferences')).catch(() => null),
+    fetchDocServerFirst(doc(firestoreDb, 'users', uid, 'settings', 'preferences')),
   ]);
 
   const ops: BatchWriteOp[] = [];
@@ -945,9 +987,9 @@ export async function pushDatasetToFirestore(params: {
     data: {
       id: 'main',
       ownerUid: uid,
-      sources: sal.sources.slice(0, 200),
-      records: sal.records.slice(0, 2000),
-      adjustments: sal.adjustments.slice(0, 500),
+      sources: Array.isArray(sal.sources) ? sal.sources.slice(0, 200) : [],
+      records: Array.isArray(sal.records) ? sal.records.slice(0, 2000) : [],
+      adjustments: Array.isArray(sal.adjustments) ? sal.adjustments.slice(0, 500) : [],
       createdAt: salCreatedAt,
       updatedAt: nowIso,
     },
@@ -979,7 +1021,15 @@ export async function pushDatasetToFirestore(params: {
     });
   }
 
-  await commitOperationsInChunks(ops);
+  try {
+    await commitOperationsInChunks(ops);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return {
+      ok: false,
+      error: msg,
+    };
+  }
   const hash = computeDatasetChecksum(dataset);
   await Promise.all([
     setSyncMeta(`lastSyncedAt:${uid}`, nowIso),

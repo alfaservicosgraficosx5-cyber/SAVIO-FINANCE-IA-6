@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowLeft, CreditCard as CreditCardIcon, Layers, ReceiptText, Wallet } from 'lucide-react';
-import type { CreditCard, Transaction } from '../../types';
+import type { CardInvoice, CreditCard, Transaction } from '../../types';
 import { APP_CATEGORIES } from '../../types';
 import { calculateCardAnalytics } from '../../domain/cards/CardAnalyticsService';
 import type { FinanceFilters } from '../../domain/finance/FinanceConsolidationService';
@@ -10,11 +10,13 @@ import { FinanceChart } from './FinanceChart';
 import { PeriodFilter } from './PeriodFilter';
 import { TransactionList } from './TransactionList';
 import { usePrivacy } from '../../contexts/PrivacyContext';
+import { formatDateBR } from '../../utils/dateUtils';
 import { formatarValor } from '../../utils/formatters';
 
 interface CreditCardAnalyticsProps {
   card: CreditCard;
   transactions: readonly Transaction[];
+  cardInvoices?: readonly CardInvoice[];
   onBack: () => void;
   onPayInvoice: (card: CreditCard) => void;
   onEditTransaction?: (tx: Transaction) => void;
@@ -24,6 +26,7 @@ interface CreditCardAnalyticsProps {
 export const CreditCardAnalytics: React.FC<CreditCardAnalyticsProps> = ({
   card,
   transactions,
+  cardInvoices = [],
   onBack,
   onPayInvoice,
   onEditTransaction,
@@ -33,8 +36,8 @@ export const CreditCardAnalytics: React.FC<CreditCardAnalyticsProps> = ({
   const [filters, setFilters] = useState<FinanceFilters>({});
 
   const analytics = useMemo(
-    () => calculateCardAnalytics(card, transactions, filters),
-    [card, transactions, filters]
+    () => calculateCardAnalytics(card, transactions, filters, cardInvoices),
+    [card, transactions, filters, cardInvoices]
   );
 
   const availableCategories = useMemo(() => {
@@ -70,7 +73,8 @@ export const CreditCardAnalytics: React.FC<CreditCardAnalyticsProps> = ({
               {card.cardName} · Final {card.last4}
             </h2>
             <p className="text-xs text-[#64748B] dark:text-slate-300">
-              {card.institutionName} · {card.entityId} · Fecha dia {card.closingDay} · Vence dia {card.dueDay}
+              {card.institutionName} · {card.entityId} · Fechamento: {formatDateBR(analytics.closingDate)} · Vencimento: {formatDateBR(analytics.dueDate)}
+              {analytics.nextClosingDate ? ` · Próx. fech.: ${formatDateBR(analytics.nextClosingDate)}` : ''}
             </p>
           </div>
         </div>
@@ -85,10 +89,10 @@ export const CreditCardAnalytics: React.FC<CreditCardAnalyticsProps> = ({
               Nova compra
             </button>
           )}
-          {card.currentInvoiceAmount > 0 && (
+          {analytics.currentBillAmount > 0 && (
             <button
               type="button"
-              onClick={() => onPayInvoice(card)}
+              onClick={() => onPayInvoice({ ...card, currentInvoiceAmount: analytics.currentBillAmount })}
               className="min-h-10 px-4 rounded-xl bg-[#059669] hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
             >
               Pagar fatura
@@ -130,14 +134,18 @@ export const CreditCardAnalytics: React.FC<CreditCardAnalyticsProps> = ({
         <FinanceSummaryCard
           title="Fatura atual"
           value={analytics.currentBillAmount}
-          subtitle={`Vencimento dia ${card.dueDay}`}
+          subtitle={`Vencimento ${formatDateBR(analytics.dueDate)}`}
           tone={analytics.currentBillAmount > 0 ? 'expense' : 'income'}
           icon={<ReceiptText size={18} strokeWidth={1.75} />}
         />
         <FinanceSummaryCard
           title="Previsão próxima fatura"
           value={analytics.nextBillEstimate}
-          subtitle="Parcelas e lançamentos futuros"
+          subtitle={
+            analytics.nextClosingDate
+              ? `Próx. fechamento ${formatDateBR(analytics.nextClosingDate)}`
+              : 'Parcelas e lançamentos futuros'
+          }
           tone="amber"
           icon={<CreditCardIcon size={18} strokeWidth={1.75} />}
         />
@@ -156,6 +164,33 @@ export const CreditCardAnalytics: React.FC<CreditCardAnalyticsProps> = ({
           icon={<Layers size={18} strokeWidth={1.75} />}
         />
       </div>
+
+      {analytics.spendingByType.length > 0 && (
+        <div className="sf-card p-4 space-y-2">
+          <div className="text-xs font-bold text-[#0F172A] dark:text-white">
+            Distribuição por tipo de lançamento (separado das categorias)
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            {analytics.spendingByType.map((item) => (
+              <div
+                key={item.kind}
+                className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700/70"
+              >
+                <div className="flex items-center justify-between text-[11px] text-[#64748B] dark:text-slate-400">
+                  <span>{item.label}</span>
+                  <span>{item.count}x</span>
+                </div>
+                <div className="font-money text-sm font-extrabold text-[#0F172A] dark:text-white mt-0.5">
+                  {formatarValor(item.totalAmount, hideValues)}
+                </div>
+                <div className="text-[10px] text-[#64748B] dark:text-slate-400">
+                  {item.percentage.toFixed(1)}%
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <PeriodFilter
         filters={filters}

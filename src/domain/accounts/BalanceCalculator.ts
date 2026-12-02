@@ -99,15 +99,30 @@ export function calculateProjectedBalanceCents(
   return calculateFinancialBalances(openingBalanceCents, transactions).projectedBalanceCents;
 }
 
+export function isCardBillPaymentText(text: string): boolean {
+  const desc = (text || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  return (
+    /\b(?:pagamento\s*(?:de|da|do)\s*fatura|pgto\.?\s*(?:de|da|do)?\s*fatura|pagamento\s*recebido|pagamento\s*efetuado|credito\s*(?:de|na|em)\s*pagamento|pagamento\s*on-?line(?:\s*fatura)?)\b/i.test(
+      desc
+    )
+  );
+}
+
 export function isCardBillPaymentTransaction(
   tx: Pick<Transaction, 'direction' | 'description' | 'category'> &
-    Partial<Pick<Transaction, 'isInternalTransfer' | 'isCardBillPayment' | 'operationType'>>
+    Partial<
+      Pick<
+        Transaction,
+        'isInternalTransfer' | 'isCardBillPayment' | 'operationType' | 'creditCardId' | 'cardEntryKind'
+      >
+    >
 ): boolean {
-  if (tx.isCardBillPayment) return true;
+  if (tx.isCardBillPayment || tx.cardEntryKind === 'PAYMENT') return true;
+  const desc = tx.description || '';
+  if (tx.creditCardId && isCardBillPaymentText(desc)) return true;
   if (tx.direction !== 'EXPENSE' || tx.isInternalTransfer) return false;
-  const desc = (tx.description || '').toLowerCase();
   return (
-    /pgto\s*(?:parcial\s*)?fatura|pagamento\s*(?:de\s*)?fatura/i.test(desc) ||
+    isCardBillPaymentText(desc) ||
     (tx.operationType === 'CARTAO' && tx.category === 'Cartão' && /fatura/i.test(desc))
   );
 }
@@ -116,7 +131,12 @@ export function calculateConfirmedIncomeCents(transactions: readonly Transaction
   let total = 0;
   for (let i = 0; i < transactions.length; i += 1) {
     const t = transactions[i];
-    if (t.status === 'CONFIRMED' && t.direction === 'INCOME' && !t.isInternalTransfer) {
+    if (
+      t.status === 'CONFIRMED' &&
+      t.direction === 'INCOME' &&
+      !t.isInternalTransfer &&
+      !isCardBillPaymentTransaction(t)
+    ) {
       total += getTransactionAmountCents(t);
     }
   }
@@ -152,7 +172,7 @@ export function calculatePeriodMetricsCents(
   for (let i = 0; i < transactions.length; i += 1) {
     const t = transactions[i];
     if (t.isInternalTransfer || t.status === 'CANCELLED') continue;
-    if (t.direction === 'EXPENSE' && isCardBillPaymentTransaction(t)) continue;
+    if (isCardBillPaymentTransaction(t)) continue;
 
     const amt = getTransactionAmountCents(t);
     if (t.status === 'CONFIRMED') {

@@ -92,10 +92,18 @@ describe('Auditoria Estática & Invariantes de Segurança — firestore.rules', 
     }
   });
 
-  it('garante que serializeTransactionDoc, serializeAccountDoc e serializeCategoryRuleDoc não emitem chaves fora da allowlist de firestore.rules', async () => {
-    const { serializeTransactionDoc, serializeAccountDoc, serializeCategoryRuleDoc } = await import(
-      './src/services/cloudSyncService'
-    );
+  it('garante que todos os serializers em cloudSyncService emitem chaves obrigatórias e nenhuma chave fora da allowlist de firestore.rules', async () => {
+    const {
+      serializeTransactionDoc,
+      serializeAccountDoc,
+      serializeCategoryRuleDoc,
+      serializeCreditCardDoc,
+      serializeBoletoDoc,
+      serializeDebtDoc,
+      serializeAssetDoc,
+      serializeDocumentMetaDoc,
+      serializeBudgetDoc,
+    } = await import('./src/services/cloudSyncService');
 
     const extractList = (fnName: string, method: 'hasAll' | 'hasOnly'): string[] => {
       const fnMatch = rulesText.match(
@@ -105,120 +113,225 @@ describe('Auditoria Estática & Invariantes de Segurança — firestore.rules', 
       return Array.from(fnMatch![1].matchAll(/'([^']+)'/g)).map((m) => m[1]);
     };
 
-    const txRequired = extractList('isValidTransaction', 'hasAll');
-    const txAllowed = new Set(extractList('isValidTransaction', 'hasOnly'));
+    const assertMatchesRules = (fnName: string, docObj: Record<string, unknown>) => {
+      const required = extractList(fnName, 'hasAll');
+      const allowed = new Set(extractList(fnName, 'hasOnly'));
+      for (const reqKey of required) {
+        expect(docObj, `Campo obrigatório ausente em ${fnName}: ${reqKey}`).toHaveProperty(reqKey);
+      }
+      for (const key of Object.keys(docObj)) {
+        expect(allowed.has(key), `Campo não permitido em firestore.rules (${fnName}): ${key}`).toBe(true);
+      }
+    };
 
-    const serializedTx = serializeTransactionDoc(
-      'uid-test-1',
-      {
-        id: 'tx-1',
-        entityId: 'CNPJ',
-        accountId: 'acc-bb-pj',
-        date: '2026-11-23',
-        description: 'Transferência entre contas',
-        originalDescription: 'PIX RECEBIDO',
-        category: 'Transferência',
-        account: 'Banco do Brasil · Conta PJ',
-        amount: 250.5,
-        amountCents: 25050 as never,
-        direction: 'EXPENSE',
-        status: 'CONFIRMED',
-        origin: 'IMPORT',
-        isInternalTransfer: true,
-        isCardBillPayment: false,
-        incomeOrigin: 'mei',
-        incomeSourceName: 'MEI',
-        incomeSourceId: 'src-1',
-        installmentCurrent: 1,
-        installmentTotal: 3,
-        confidenceScore: 0.95,
-        reviewRequired: false,
-        operationType: 'PIX',
-        counterparty: 'Fornecedor',
-        externalId: 'doc-12345',
-        salaryRecordId: 'sal-1',
-        transferId: 'trf-1',
-        destinationAccountId: 'acc-nubank-pf',
-        crossEntityNature: 'RETIRADA_SOCIO',
-        importBatchId: 'batch-bb-2026-11',
-        notes: 'Retirada mensal para conta PF',
-        idempotencyKey: 'idem-1',
-        reversedTransactionId: 'tx-0',
-        reversalTransactionId: 'tx-2',
-        cancelledAt: '2026-11-23T10:00:00.000Z',
-        cancellationReason: 'Teste',
-        purchaseDate: '2026-11-20',
-        postingDate: '2026-11-21',
-        billingCycleYm: '2026-11',
-        billingClosingDate: '2026-11-25',
-        billingDueDate: '2026-12-02',
-        cardEntryKind: 'PURCHASE',
-        installmentGroupId: 'grp-1',
-        import_hash: 'a'.repeat(64),
-      },
-      '2026-11-23T12:00:00.000Z'
-    );
+    const nowIso = '2026-11-23T12:00:00.000Z';
 
-    for (const reqKey of txRequired) {
-      expect(serializedTx, `Campo obrigatório ausente em serializeTransactionDoc: ${reqKey}`).toHaveProperty(reqKey);
-    }
-    for (const key of Object.keys(serializedTx)) {
-      expect(txAllowed.has(key), `Campo não permitido em firestore.rules (Transaction): ${key}`).toBe(true);
-    }
-
-    const accRequired = extractList('isValidAccount', 'hasAll');
-    const accAllowed = new Set(extractList('isValidAccount', 'hasOnly'));
-    const serializedAcc = serializeAccountDoc(
-      'uid-test-1',
-      {
-        id: 'acc-bb-pj',
-        entityId: 'CNPJ',
-        institutionName: 'Banco do Brasil',
-        bankCode: '001',
-        accountName: 'Conta PJ',
-        accountType: 'business',
-        openingBalance: 100,
-        balance: 500,
-        archived: false,
-        linkedGoogleSheet: {
-          spreadsheetId: 'sheet-123',
-          sheetTabName: 'Extrato',
-          autoSyncOnLoad: true,
+    assertMatchesRules(
+      'isValidTransaction',
+      serializeTransactionDoc(
+        'uid-test-1',
+        {
+          id: 'tx-1',
+          entityId: 'CNPJ',
+          accountId: 'acc-bb-pj',
+          date: '2026-11-23',
+          description: 'Transferência entre contas',
+          originalDescription: 'PIX RECEBIDO',
+          category: 'Transferência',
+          account: 'Banco do Brasil · Conta PJ',
+          amount: 250.5,
+          amountCents: 25050 as never,
+          direction: 'EXPENSE',
+          status: 'CONFIRMED',
+          origin: 'IMPORT',
+          isInternalTransfer: true,
+          isCardBillPayment: false,
+          incomeOrigin: 'mei',
+          incomeSourceName: 'MEI',
+          incomeSourceId: 'src-1',
+          installmentCurrent: 1,
+          installmentTotal: 3,
+          confidenceScore: 0.95,
+          reviewRequired: false,
+          operationType: 'PIX',
+          counterparty: 'Fornecedor',
+          externalId: 'doc-12345',
+          salaryRecordId: 'sal-1',
+          transferId: 'trf-1',
+          destinationAccountId: 'acc-nubank-pf',
+          crossEntityNature: 'RETIRADA_SOCIO',
+          importBatchId: 'batch-bb-2026-11',
+          notes: 'Retirada mensal para conta PF',
+          idempotencyKey: 'idem-1',
+          reversedTransactionId: 'tx-0',
+          reversalTransactionId: 'tx-2',
+          cancelledAt: '2026-11-23T10:00:00.000Z',
+          cancellationReason: 'Teste',
+          purchaseDate: '2026-11-20',
+          postingDate: '2026-11-21',
+          billingCycleYm: '2026-11',
+          billingClosingDate: '2026-11-25',
+          billingDueDate: '2026-12-02',
+          cardEntryKind: 'PURCHASE',
+          installmentGroupId: 'grp-1',
+          import_hash: 'a'.repeat(64),
         },
-      },
-      '2026-11-23T12:00:00.000Z'
+        nowIso
+      )
     );
 
-    for (const reqKey of accRequired) {
-      expect(serializedAcc, `Campo obrigatório ausente em serializeAccountDoc: ${reqKey}`).toHaveProperty(reqKey);
-    }
-    for (const key of Object.keys(serializedAcc)) {
-      expect(accAllowed.has(key), `Campo não permitido em firestore.rules (Account): ${key}`).toBe(true);
-    }
-
-    const ruleRequired = extractList('isValidCategoryRule', 'hasAll');
-    const ruleAllowed = new Set(extractList('isValidCategoryRule', 'hasOnly'));
-    const serializedRule = serializeCategoryRuleDoc(
-      'uid-test-1',
-      {
-        id: 'rule-1',
-        keyword: 'AMAZON',
-        category: 'Compras',
-        category_id: 'Compras',
-        profile: 'CNPJ',
-        entityId: 'CNPJ',
-        card_id: 'card-1',
-        direction: 'EXPENSE',
-        createdAt: '2026-11-24T12:00:00.000Z',
-      },
-      '2026-11-24T12:00:00.000Z'
+    assertMatchesRules(
+      'isValidAccount',
+      serializeAccountDoc(
+        'uid-test-1',
+        {
+          id: 'acc-bb-pj',
+          entityId: 'CNPJ',
+          institutionName: 'Banco do Brasil',
+          bankCode: '001',
+          accountName: 'Conta PJ',
+          accountType: 'business',
+          openingBalance: 100,
+          balance: 500,
+          archived: false,
+          linkedGoogleSheet: {
+            spreadsheetId: 'sheet-123',
+            sheetTabName: 'Extrato',
+            autoSyncOnLoad: true,
+          },
+        },
+        nowIso
+      )
     );
 
-    for (const reqKey of ruleRequired) {
-      expect(serializedRule, `Campo obrigatório ausente em serializeCategoryRuleDoc: ${reqKey}`).toHaveProperty(reqKey);
-    }
-    for (const key of Object.keys(serializedRule)) {
-      expect(ruleAllowed.has(key), `Campo não permitido em firestore.rules (CategoryRule): ${key}`).toBe(true);
-    }
+    assertMatchesRules(
+      'isValidCategoryRule',
+      serializeCategoryRuleDoc(
+        'uid-test-1',
+        {
+          id: 'rule-1',
+          keyword: 'AMAZON',
+          category: 'Compras',
+          category_id: 'Compras',
+          profile: 'CNPJ',
+          entityId: 'CNPJ',
+          card_id: 'card-1',
+          direction: 'EXPENSE',
+          createdAt: '2026-11-24T12:00:00.000Z',
+        },
+        nowIso
+      )
+    );
+
+    assertMatchesRules(
+      'isValidCreditCard',
+      serializeCreditCardDoc(
+        'uid-test-1',
+        {
+          id: 'card-1',
+          entityId: 'CPF',
+          institutionName: 'RecargaPay',
+          bankCode: '380',
+          linkedAccountId: 'acc-1',
+          cardName: 'Visa RecargaPay',
+          last4: '8623',
+          limit: 3132.52,
+          closingDay: 24,
+          dueDay: 1,
+          currentInvoiceAmount: 1713.04,
+          status: 'OPEN',
+        },
+        nowIso
+      )
+    );
+
+    assertMatchesRules(
+      'isValidBoleto',
+      serializeBoletoDoc(
+        'uid-test-1',
+        {
+          id: 'bol-1',
+          beneficiario: 'Energia',
+          pagador: 'Savio',
+          instituicao: 'Banco do Brasil',
+          linhaDigitavel: '123456',
+          vencimento: '2026-12-01',
+          valorOriginal: 180.5,
+          descricao: 'Conta de luz',
+          status: 'PENDING',
+          entityId: 'CPF',
+          category: 'Moradia',
+        },
+        nowIso
+      )
+    );
+
+    assertMatchesRules(
+      'isValidDebt',
+      serializeDebtDoc(
+        'uid-test-1',
+        {
+          id: 'debt-1',
+          entityId: 'CNPJ',
+          creditorName: 'Banco X',
+          description: 'Capital de giro',
+          originalAmount: 10000,
+          outstandingAmount: 4500,
+          dueDay: 15,
+          status: 'ACTIVE',
+        },
+        nowIso
+      )
+    );
+
+    assertMatchesRules(
+      'isValidAsset',
+      serializeAssetDoc(
+        'uid-test-1',
+        {
+          id: 'asset-1',
+          entityId: 'CPF',
+          assetType: 'Reserva',
+          institutionName: 'Nubank',
+          description: 'Caixinha Reserva',
+          currentValue: 5000,
+          valuationDate: '2026-11-24',
+        },
+        nowIso
+      )
+    );
+
+    assertMatchesRules(
+      'isValidDocumentMeta',
+      serializeDocumentMetaDoc(
+        'uid-test-1',
+        {
+          id: 'doc-1',
+          name: 'fatura_recargapay.pdf',
+          type: 'PDF',
+          date: '2026-11-24',
+          size: '120 KB',
+          status: 'PROCESSED',
+          hasBlob: true,
+        },
+        nowIso
+      )
+    );
+
+    assertMatchesRules(
+      'isValidBudget',
+      serializeBudgetDoc(
+        'uid-test-1',
+        {
+          id: 'bud-1',
+          entityScope: 'CPF',
+          category: 'Alimentação',
+          limitCents: 150000 as never,
+          limitAmount: 1500,
+          updatedAt: nowIso,
+        },
+        nowIso
+      )
+    );
   });
 });

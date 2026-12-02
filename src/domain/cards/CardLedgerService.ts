@@ -15,7 +15,10 @@ import {
   getTransactionAmountCents,
   toCents,
 } from '../money/money';
-import { isCardBillPaymentTransaction } from '../accounts/BalanceCalculator';
+import {
+  isCardBillPaymentText,
+  isCardBillPaymentTransaction,
+} from '../accounts/BalanceCalculator';
 import {
   splitCentsAcrossInstallments,
   type InstallmentAmountMode,
@@ -160,7 +163,10 @@ function clampDayInMonth(year: number, month: number, day: number): string {
   return `${year}-${String(month).padStart(2, '0')}-${String(safeDay).padStart(2, '0')}`;
 }
 
-function addMonthsToYm(ym: string, delta: number): { year: number; month: number; ym: string } {
+export function addMonthsToYm(
+  ym: string,
+  delta: number
+): { year: number; month: number; ym: string } {
   const [yStr, mStr] = ym.split('-');
   const baseIdx = Number(yStr) * 12 + (Number(mStr) - 1) + delta;
   const year = Math.floor(baseIdx / 12);
@@ -187,8 +193,8 @@ export function computeBillingCycleDates(
   const safeDueDay = Math.max(1, Math.min(31, Math.trunc(dueDay || 17)));
 
   const baseYm = `${year}-${String(month).padStart(2, '0')}`;
-  // Purchases on or after closingDay roll over to next billing cycle
-  const closingYmObj = day >= safeClosingDay ? addMonthsToYm(baseYm, 1) : { year, month, ym: baseYm };
+  // Purchases on or before closingDay stay in current billing cycle; strictly after closingDay roll over to next cycle
+  const closingYmObj = day > safeClosingDay ? addMonthsToYm(baseYm, 1) : { year, month, ym: baseYm };
   const closingDate = clampDayInMonth(closingYmObj.year, closingYmObj.month, safeClosingDay);
 
   // If dueDay <= closingDay, due date falls in the month after closingDate
@@ -221,14 +227,78 @@ export function computeCycleClosingAndDueForYm(
   return { closingDate, dueDate };
 }
 
+export function parseCardInstallmentMarker(params: {
+  description: string;
+  installmentCell?: string;
+  installmentTotalCell?: string;
+}): {
+  isInstallment: boolean;
+  installmentCurrent?: number;
+  installmentTotal?: number;
+} {
+  const cell = (params.installmentCell || '').trim();
+  const totalCell = (params.installmentTotalCell || '').trim();
+
+  if (cell) {
+    const slashMatch = cell.match(/^(\d{1,2})\s*(?:\/|de|-)\s*(\d{1,2})$/i);
+    if (slashMatch) {
+      const cur = Number(slashMatch[1]);
+      const tot = Number(slashMatch[2]);
+      if (Number.isInteger(cur) && Number.isInteger(tot) && cur >= 1 && tot >= 2 && tot <= 48 && cur <= tot) {
+        return { isInstallment: true, installmentCurrent: cur, installmentTotal: tot };
+      }
+    }
+    if (/^\d{1,2}$/.test(cell) && /^\d{1,2}$/.test(totalCell)) {
+      const cur = Number(cell);
+      const tot = Number(totalCell);
+      if (cur >= 1 && tot >= 2 && tot <= 48 && cur <= tot) {
+        return { isInstallment: true, installmentCurrent: cur, installmentTotal: tot };
+      }
+    }
+  }
+
+  const desc = (params.description || '').trim();
+  const parcDeMatch = desc.match(/\bparc(?:ela)?\.?\s*(\d{1,2})\s*(?:de|\/|-)\s*(\d{1,2})\b/i);
+  if (parcDeMatch) {
+    const cur = Number(parcDeMatch[1]);
+    const tot = Number(parcDeMatch[2]);
+    if (cur >= 1 && tot >= 2 && tot <= 48 && cur <= tot) {
+      return { isInstallment: true, installmentCurrent: cur, installmentTotal: tot };
+    }
+  }
+
+  const slashRegex = /(\d{1,2})\s*(?:\/|de)\s*(\d{1,2})/gi;
+  const matches = Array.from(desc.matchAll(slashRegex));
+  for (let i = matches.length - 1; i >= 0; i -= 1) {
+    const m = matches[i];
+    const idx = m.index ?? 0;
+    const before = desc.slice(0, idx);
+    const after = desc.slice(idx + m[0].length);
+    // Reject dates DD/MM/YYYY or D/M/YY
+    if (/^\s*\/\s*\d{2,4}/.test(after) || /\d\s*\/\s*$/.test(before)) continue;
+    // Reject trailing letters right after match unless closing paren/space (prevents partial date tokens)
+    if (after && !/^[\s)\],.;-]+/.test(after)) continue;
+    if (before && !/(?:^|[\s(\[-]+)$/.test(before)) continue;
+
+    const cur = Number(m[1]);
+    const tot = Number(m[2]);
+    if (cur >= 1 && tot >= 2 && tot <= 48 && cur <= tot) {
+      return { isInstallment: true, installmentCurrent: cur, installmentTotal: tot };
+    }
+  }
+
+  return { isInstallment: false };
+}
+
 export function classifyCardTransactionKind(tx: Transaction): CardEntryKind {
   if (tx.cardEntryKind) return tx.cardEntryKind;
   if (isCardBillPaymentTransaction(tx)) return 'PAYMENT';
   if (tx.reversedTransactionId || tx.direction === 'INCOME') return 'REVERSAL';
-  if (tx.operationType === 'TARIFA' || /tarifa|anuidade|iof|juros|multa/i.test(tx.description)) {
+  if (tx.operationType === 'TARIFA' || /\b(?:tarifa|anuidade|iof|juros|multa|encargo)\b/i.test(tx.description)) {
     return 'FEE';
   }
-  if ((tx.installmentTotal && tx.installmentTotal > 1) || /\(\d{1,2}\/\d{1,2}\)/.test(tx.description)) {
+  const inst = parseCardInstallmentMarker({ description: tx.description || '' });
+  if ((tx.installmentTotal && tx.installmentTotal > 1) || inst.isInstallment) {
     return 'INSTALLMENT';
   }
   return 'PURCHASE';
@@ -287,16 +357,23 @@ export function buildCardInstallmentPlan(
   const cleanDesc = params.description.trim();
   const cleanNotes = params.notes?.trim() || undefined;
   const currentYm = todayLocal().slice(0, 7);
+  const firstCycle = computeBillingCycleDates(
+    firstPosting,
+    params.card.closingDay,
+    params.card.dueDay
+  );
 
   return perInstallmentAmounts.map((occCents, idx) => {
     const postingDate = addMonthsLocal(firstPosting, idx);
-    const cycle = computeBillingCycleDates(
-      postingDate,
+    const cycleObj = addMonthsToYm(firstCycle.cycleYm, idx);
+    const cycleDates = computeCycleClosingAndDueForYm(
+      cycleObj.year,
+      cycleObj.month,
       params.card.closingDay,
       params.card.dueDay
     );
     const status: TransactionStatus =
-      cycle.cycleYm <= currentYm && idx === 0 ? 'CONFIRMED' : 'PENDING';
+      cycleObj.ym <= currentYm && idx === 0 ? 'CONFIRMED' : 'PENDING';
 
     return {
       id: generateEntityId('tr-card'),
@@ -306,9 +383,9 @@ export function buildCardInstallmentPlan(
       date: postingDate,
       purchaseDate: params.purchaseDate,
       postingDate,
-      billingCycleYm: cycle.cycleYm,
-      billingClosingDate: cycle.closingDate,
-      billingDueDate: cycle.dueDate,
+      billingCycleYm: cycleObj.ym,
+      billingClosingDate: cycleDates.closingDate,
+      billingDueDate: cycleDates.dueDate,
       cardEntryKind: 'INSTALLMENT',
       installmentGroupId: groupId,
       installmentCurrent: idx + 1,
@@ -336,7 +413,10 @@ function txMatchesMonthCalendar(tx: Transaction, yearMonth: string): boolean {
   return posting.startsWith(yearMonth) || purchase.startsWith(yearMonth);
 }
 
-function getEffectiveTxCycleYm(card: CreditCard, tx: Transaction): string {
+export function getEffectiveCardTxCycleYm(
+  card: Pick<CreditCard, 'closingDay' | 'dueDay'>,
+  tx: Transaction
+): string {
   if (tx.billingCycleYm && /^\d{4}-\d{2}$/.test(tx.billingCycleYm)) {
     return tx.billingCycleYm;
   }
@@ -349,6 +429,10 @@ function getEffectiveTxCycleYm(card: CreditCard, tx: Transaction): string {
     card.closingDay,
     card.dueDay
   ).cycleYm;
+}
+
+function getEffectiveTxCycleYm(card: CreditCard, tx: Transaction): string {
+  return getEffectiveCardTxCycleYm(card, tx);
 }
 
 function resolveCycleStatus(params: {
@@ -833,6 +917,36 @@ export interface MappedCardSpreadsheetRow extends MappedSpreadsheetRow {
   installmentTotal?: number;
   import_hash?: string;
   profile?: EntityId;
+  plannedStatus?: TransactionStatus;
+  billingCycleYm?: string;
+  billingClosingDate?: string;
+  billingDueDate?: string;
+}
+
+function parseSpreadsheetCardStatus(
+  rawStatus: string,
+  targetCycleYm: string,
+  openCycleYm: string
+): TransactionStatus {
+  const norm = (rawStatus || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+
+  if (/\b(?:previst[ao]s?|planned|futur[ao]s?|a\s*vencer|programad[ao]s?)\b/i.test(norm)) {
+    return 'PLANNED';
+  }
+  if (/\b(?:cancel(?:ad[ao]s?|led|ed)?)\b/i.test(norm)) {
+    return 'CANCELLED';
+  }
+  if (/\b(?:pag[ao]s?|paid|confirmad[ao]s?|quitad[ao]s?|efetivad[ao]s?)\b/i.test(norm)) {
+    return 'CONFIRMED';
+  }
+  if (/\b(?:em\s*aberto|abert[ao]s?|pending|pendent(?:e|es)?)\b/i.test(norm)) {
+    return targetCycleYm > openCycleYm ? 'PLANNED' : 'CONFIRMED';
+  }
+  return targetCycleYm > openCycleYm ? 'PLANNED' : 'CONFIRMED';
 }
 
 export function mapSpreadsheetRowsForCard(params: {
@@ -841,8 +955,15 @@ export function mapSpreadsheetRowsForCard(params: {
   targetCard: CreditCard;
   existingTransactions: readonly Transaction[];
   categoryRules?: readonly CategoryRule[];
+  referenceDate?: string;
 }): MappedCardSpreadsheetRow[] {
-  const { rows, mapping, targetCard, existingTransactions, categoryRules = [] } = params;
+  const { rows, mapping, targetCard, existingTransactions, categoryRules = [], referenceDate } = params;
+  const openCycleYm = computeBillingCycleDates(
+    referenceDate || todayLocal(),
+    targetCard.closingDay,
+    targetCard.dueDay
+  ).cycleYm;
+
   const cardExisting = existingTransactions.filter(
     (t) =>
       t.status !== 'CANCELLED' &&
@@ -854,7 +975,7 @@ export function mapSpreadsheetRowsForCard(params: {
   const existingImportHashes = new Set(
     cardExisting.map((t) => t.import_hash).filter(Boolean) as string[]
   );
-  const seenInBatch = new Set<string>();
+  const seenKeyCountsInBatch = new Map<string, number>();
   const seenHashesInBatch = new Set<string>();
   const dataRows = rows.slice(mapping.headerRowIndex + 1);
   const mapped: MappedCardSpreadsheetRow[] = [];
@@ -910,30 +1031,98 @@ export function mapSpreadsheetRowsForCard(params: {
       const num = parseMoneyCell(rawAmtCell);
       if (num !== null && num !== 0) {
         amountCents = toCents(Math.abs(num));
-        // On card bills, negative or credit keywords represent reversal/credit; positive numbers represent charges
         direction = num < 0 ? 'INCOME' : 'EXPENSE';
       }
     }
 
-    const tipoRaw = mapping.typeCol >= 0 ? (row[mapping.typeCol] || '').toLowerCase() : '';
+    const tipoRaw = (mapping.typeCol >= 0 ? row[mapping.typeCol] || '' : '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .trim();
+
+    const instCell =
+      typeof mapping.installmentCol === 'number' && mapping.installmentCol >= 0
+        ? (row[mapping.installmentCol] || '').trim()
+        : '';
+    const instTotalCell =
+      typeof mapping.installmentTotalCol === 'number' && mapping.installmentTotalCol >= 0
+        ? (row[mapping.installmentTotalCol] || '').trim()
+        : '';
+
+    const parsedInst = parseCardInstallmentMarker({
+      description,
+      installmentCell: instCell,
+      installmentTotalCell: instTotalCell,
+    });
+
+    let instCur = parsedInst.installmentCurrent;
+    let instTot = parsedInst.installmentTotal;
+
     let cardEntryKind: CardEntryKind = 'PURCHASE';
-    if (/estorno|cr[eé]dito|cashback|devolu/i.test(`${tipoRaw} ${description}`)) {
-      cardEntryKind = 'REVERSAL';
-      direction = 'INCOME';
-    } else if (/pagamento\s*(?:de\s*)?fatura|pgto\s*fatura/i.test(`${tipoRaw} ${description}`)) {
+    if (isCardBillPaymentText(`${tipoRaw} ${description}`) || /^pagamento\b/.test(tipoRaw)) {
       cardEntryKind = 'PAYMENT';
       direction = 'EXPENSE';
-    } else if (/tarifa|anuidade|iof|juros|multa/i.test(`${tipoRaw} ${description}`)) {
+      instCur = undefined;
+      instTot = undefined;
+    } else if (
+      /\b(estorno|reembolso|devolu[cç][aã]o|cashback|desconto\s*(?:na\s*)?fatura)\b/i.test(
+        `${tipoRaw} ${description}`
+      ) ||
+      /^estorno/.test(tipoRaw)
+    ) {
+      cardEntryKind = 'REVERSAL';
+      direction = 'INCOME';
+    } else if (
+      /\b(tarifa|anuidade|iof|juros|multa|encargo)\b/i.test(`${tipoRaw} ${description}`) ||
+      /^tarifa/.test(tipoRaw)
+    ) {
       cardEntryKind = 'FEE';
       direction = 'EXPENSE';
-    }
-
-    const instMatch = description.match(/(\d{1,2})\s*(?:\/|de)\s*(\d{1,2})/i);
-    const instCur = instMatch ? Number(instMatch[1]) : undefined;
-    const instTot = instMatch ? Number(instMatch[2]) : undefined;
-    if (instTot && instTot > 1 && instCur && instCur <= instTot && cardEntryKind === 'PURCHASE') {
+    } else if (/^a\s*vista$/.test(tipoRaw) && !instCell) {
+      cardEntryKind = 'PURCHASE';
+      instCur = undefined;
+      instTot = undefined;
+    } else if (/parcelad/.test(tipoRaw) || (instTot && instTot > 1 && instCur && instCur <= instTot)) {
       cardEntryKind = 'INSTALLMENT';
     }
+
+    const rawCycleCell =
+      typeof mapping.cycleCol === 'number' && mapping.cycleCol >= 0
+        ? (row[mapping.cycleCol] || '').trim()
+        : '';
+    const explicitCycleYm = /^\d{4}-\d{2}$/.test(rawCycleCell) ? rawCycleCell : undefined;
+    const rawClosingCell =
+      typeof mapping.closingDateCol === 'number' && mapping.closingDateCol >= 0
+        ? row[mapping.closingDateCol]
+        : '';
+    const explicitClosingDate =
+      normalizeCellValueToDate(
+        /^\d+(\.\d+)?$/.test(rawClosingCell) ? Number(rawClosingCell) : rawClosingCell
+      ) || undefined;
+    const rawDueCell =
+      typeof mapping.dueDateCol === 'number' && mapping.dueDateCol >= 0
+        ? row[mapping.dueDateCol]
+        : '';
+    const explicitDueDate =
+      normalizeCellValueToDate(
+        /^\d+(\.\d+)?$/.test(rawDueCell) ? Number(rawDueCell) : rawDueCell
+      ) || undefined;
+
+    const computedCycle = computeBillingCycleDates(
+      parsedDate,
+      targetCard.closingDay,
+      targetCard.dueDay
+    );
+    const resolvedCycleYm = explicitCycleYm || computedCycle.cycleYm;
+    const resolvedClosingDate = explicitClosingDate || computedCycle.closingDate;
+    const resolvedDueDate = explicitDueDate || computedCycle.dueDate;
+
+    const rawStatusCell =
+      typeof mapping.statusCol === 'number' && mapping.statusCol >= 0
+        ? (row[mapping.statusCol] || '').trim()
+        : '';
+    const plannedStatus = parseSpreadsheetCardStatus(rawStatusCell, resolvedCycleYm, openCycleYm);
 
     const rawCat = mapping.categoryCol >= 0 ? (row[mapping.categoryCol] || '').trim() : '';
     const autoCat = categorizeTransactionDescription({
@@ -949,36 +1138,49 @@ export function mapSpreadsheetRowsForCard(params: {
       mapping.externalIdCol >= 0 ? (row[mapping.externalIdCol] || '').trim() || undefined : undefined;
 
     const cleanDescKey = description.trim().toLowerCase().replace(/\s+/g, ' ');
-    const keyBase = `${targetCard.id}|${parsedDate}|${cardEntryKind}|${amountCents}|${cleanDescKey}`;
+    const instKeyPart = instTot && instTot > 1 && instCur ? `${instCur}/${instTot}` : 'avista';
+    const keyBase = `${targetCard.id}|${parsedDate}|${cardEntryKind}|${amountCents}|${instKeyPart}|${cleanDescKey}`;
     let h = 2166136261;
     for (let i = 0; i < keyBase.length; i += 1) {
       h ^= keyBase.charCodeAt(i);
       h = Math.imul(h, 16777619);
     }
-    const idempotencyKey = externalId
+    const baseIdempotencyKey = externalId
       ? `card-ext-${targetCard.id}-${externalId}`
       : `card-row-${(h >>> 0).toString(16)}`;
+    const prevBatchCount = seenKeyCountsInBatch.get(baseIdempotencyKey) || 0;
+    seenKeyCountsInBatch.set(baseIdempotencyKey, prevBatchCount + 1);
+    const idempotencyKey =
+      prevBatchCount > 0 && !externalId
+        ? `${baseIdempotencyKey}#${prevBatchCount + 1}`
+        : baseIdempotencyKey;
+
     const importHash = computeCardImportHash({
       cardId: targetCard.id,
       date: parsedDate,
       amountCents: amountCents as number,
       cleanDescription: description,
       direction,
+      installmentCurrent: instCur,
+      installmentTotal: instTot,
     });
 
-    const dupBySha = existingImportHashes.has(importHash) || seenHashesInBatch.has(importHash);
-    const dupByKey = existingKeys.has(idempotencyKey);
-    const dupByHeuristic = cardExisting.some(
-      (t) =>
-        t.date === parsedDate &&
-        getTransactionAmountCents(t) === amountCents &&
-        t.description.trim().toLowerCase() === cleanDescKey
-    );
-    const dupInside = seenInBatch.has(idempotencyKey);
-    seenInBatch.add(idempotencyKey);
+    const dupByExistingSha = existingImportHashes.has(importHash);
+    const dupByKey = existingKeys.has(baseIdempotencyKey);
+    const dupByHeuristic = cardExisting.some((t) => {
+      if (t.date !== parsedDate || getTransactionAmountCents(t) !== amountCents) return false;
+      if (t.description.trim().toLowerCase() !== cleanDescKey) return false;
+      if (instTot && instTot > 1) {
+        return (t.installmentCurrent || 1) === (instCur || 1) && (t.installmentTotal || 1) === instTot;
+      }
+      return true;
+    });
+    const dupInsideBatch =
+      seenHashesInBatch.has(importHash) || prevBatchCount > 0;
     seenHashesInBatch.add(importHash);
 
-    const isDuplicate = dupBySha || dupByKey || dupByHeuristic || dupInside;
+    const isConfirmedDuplicate = dupByExistingSha || dupByKey || dupByHeuristic;
+    const isPossibleDuplicate = !isConfirmedDuplicate && dupInsideBatch;
     const hasValidationError = amountCents <= 0 || !dateValid;
 
     mapped.push({
@@ -987,6 +1189,10 @@ export function mapSpreadsheetRowsForCard(params: {
       date: parsedDate,
       purchaseDate: parsedDate,
       postingDate: parsedDate,
+      billingCycleYm: resolvedCycleYm,
+      billingClosingDate: resolvedClosingDate,
+      billingDueDate: resolvedDueDate,
+      plannedStatus,
       description,
       amountCents,
       amount: fromCents(amountCents),
@@ -1001,15 +1207,19 @@ export function mapSpreadsheetRowsForCard(params: {
       externalId,
       idempotencyKey,
       import_hash: importHash,
-      isDuplicate,
-      duplicateReason: dupBySha
+      isDuplicate: isConfirmedDuplicate,
+      isPossibleDuplicate,
+      duplicateWarning: isPossibleDuplicate
+        ? 'Compra com mesmo valor e descrição nesta data — confira se não são duas compras reais'
+        : undefined,
+      duplicateReason: dupByExistingSha
         ? 'Já importado neste cartão (SHA-256)'
         : dupByKey
           ? 'Registro já importado neste cartão'
           : dupByHeuristic
             ? 'Compra equivalente já lançada nesta data/cartão'
-            : dupInside
-              ? 'Linha duplicada nesta planilha'
+            : isPossibleDuplicate
+              ? 'Possível compra igual na mesma data — mantida marcada para revisão'
               : undefined,
       hasValidationError,
       validationError:
@@ -1018,7 +1228,7 @@ export function mapSpreadsheetRowsForCard(params: {
           : !dateValid
             ? 'Data inválida'
             : undefined,
-      selected: !isDuplicate && !hasValidationError,
+      selected: !isConfirmedDuplicate && !hasValidationError && plannedStatus !== 'CANCELLED',
     });
   }
 
@@ -1032,13 +1242,22 @@ export function buildCardTransactionsFromMappedRows(params: {
 }): Omit<Transaction, 'id'>[] {
   const { rows, targetCard, importBatchId } = params;
   return rows
-    .filter((r) => r.selected && !r.hasValidationError && r.amountCents > 0)
+    .filter(
+      (r) =>
+        r.selected &&
+        !r.hasValidationError &&
+        r.amountCents > 0 &&
+        r.plannedStatus !== 'CANCELLED'
+    )
     .map((r) => {
       const cycle = computeBillingCycleDates(
         r.postingDate || r.date,
         targetCard.closingDay,
         targetCard.dueDay
       );
+      const billingCycleYm = r.billingCycleYm || cycle.cycleYm;
+      const billingClosingDate = r.billingClosingDate || cycle.closingDate;
+      const billingDueDate = r.billingDueDate || cycle.dueDate;
       const isPayment = r.cardEntryKind === 'PAYMENT';
       return {
         entityId: r.profile || targetCard.entityId,
@@ -1047,9 +1266,9 @@ export function buildCardTransactionsFromMappedRows(params: {
         date: r.postingDate || r.date,
         purchaseDate: r.purchaseDate || r.date,
         postingDate: r.postingDate || r.date,
-        billingCycleYm: cycle.cycleYm,
-        billingClosingDate: cycle.closingDate,
-        billingDueDate: cycle.dueDate,
+        billingCycleYm,
+        billingClosingDate,
+        billingDueDate,
         cardEntryKind: r.cardEntryKind,
         description: r.description,
         originalDescription: r.description,
@@ -1058,7 +1277,7 @@ export function buildCardTransactionsFromMappedRows(params: {
         amountCents: r.amountCents,
         amount: fromCents(r.amountCents),
         direction: r.direction,
-        status: 'CONFIRMED',
+        status: r.plannedStatus || 'CONFIRMED',
         origin: 'IMPORT',
         operationType: r.operationType,
         importBatchId,

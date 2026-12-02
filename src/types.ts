@@ -214,6 +214,28 @@ export interface CreditCard {
   linkedGoogleSheet?: LinkedGoogleSpreadsheetConfig;
 }
 
+export interface CardInvoice {
+  id: string;
+  cardId: string;
+  cycleYm: string; // YYYY-MM
+  periodStart?: string; // YYYY-MM-DD
+  closingDate: string; // YYYY-MM-DD
+  dueDate: string; // YYYY-MM-DD
+  nextClosingDate?: string; // YYYY-MM-DD
+  totalAmount: number;
+  totalAmountCents: MoneyCents;
+  minimumPayment?: number;
+  minimumPaymentCents?: MoneyCents;
+  creditLimit?: number;
+  creditLimitCents?: MoneyCents;
+  usedLimit?: number;
+  usedLimitCents?: MoneyCents;
+  paidAmount: number;
+  paidAmountCents?: MoneyCents;
+  paidAt?: string;
+  status: 'OPEN' | 'CLOSED' | 'PAID' | 'FUTURE';
+}
+
 export interface Boleto {
   id: string;
   beneficiario: string;

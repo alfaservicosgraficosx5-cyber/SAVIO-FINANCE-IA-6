@@ -52,7 +52,8 @@ import {
 } from '../../services/googleWorkspace';
 import { auditCardInvoiceIntegrity } from '../../domain/extractions/financialIntegrityEngine';
 import { decodeTextBuffer } from '../../domain/extractions/parsers/ofxParser';
-import { fromCents } from '../../domain/money/money';
+import { extractInvoiceHeaderMetadata } from '../../domain/cards/CardInvoiceAuditorService';
+import { cents, fromCents, toCents } from '../../domain/money/money';
 import { formatDateBR } from '../../utils/dateUtils';
 import { formatarValor } from '../../utils/formatters';
 import { usePrivacy } from '../../contexts/PrivacyContext';
@@ -82,7 +83,22 @@ interface CardSpreadsheetImportTabProps {
   categoryRules?: readonly CategoryRule[];
   onCommitCardImport: (
     items: Omit<Transaction, 'id'>[],
-    meta: { fileName: string; batchFingerprint: string; cardId: string }
+    meta: {
+      fileName: string;
+      batchFingerprint: string;
+      cardId: string;
+      invoiceMeta?: {
+        cycleYm?: string;
+        periodStart?: string | null;
+        closingDate?: string | null;
+        dueDate?: string | null;
+        nextClosingDate?: string | null;
+        totalAmount?: number;
+        minimumPayment?: number | null;
+        creditLimit?: number | null;
+        usedLimit?: number | null;
+      };
+    }
   ) => { acceptedCount: number; skippedDuplicatesCount: number };
   onUpsertCategoryRules?: (rules: CategoryRule[]) => void;
 }
@@ -146,6 +162,7 @@ export const CardSpreadsheetImportTab: React.FC<CardSpreadsheetImportTabProps> =
   const [copiedJson, setCopiedJson] = useState(false);
 
   const [awaitingConfirm, setAwaitingConfirm] = useState(false);
+  const [divergenceAck, setDivergenceAck] = useState(false);
   const [token, setToken] = useState<string | null>(() => getWorkspaceAccessToken());
   const [driveFiles, setDriveFiles] = useState<DrivePickedFile[]>([]);
   const [selectedGoogleMeta, setSelectedGoogleMeta] =
@@ -249,6 +266,7 @@ export const CardSpreadsheetImportTab: React.FC<CardSpreadsheetImportTabProps> =
     setErrorMsg('');
     setStatusMsg('');
     setAwaitingConfirm(false);
+    setDivergenceAck(false);
     setSelectedGoogleMeta(null);
 
     if (lower.endsWith('.xlsx') || lower.endsWith('.xls')) {
@@ -369,11 +387,18 @@ export const CardSpreadsheetImportTab: React.FC<CardSpreadsheetImportTabProps> =
         if (lower.endsWith('.pdf') || mime.includes('pdf')) {
           const extractedPdf = await extractTextFromPdfBufferAsync(buffer);
           const localPdf = parseBrazilianCardInvoicePdfText(extractedPdf.text, fileName);
+          const pdfHeaderMeta = extractInvoiceHeaderMetadata(extractedPdf.text);
           if (localPdf.items.length > 0) {
             const pdfAudited = sanitizeAuditedInvoiceResult({
               resumo_fatura: {
-                vencimento: localPdf.dueDate,
-                valor_total_identificado: localPdf.reportedTotal,
+                vencimento: localPdf.dueDate || pdfHeaderMeta.dueDate,
+                valor_total_identificado: localPdf.reportedTotal || pdfHeaderMeta.reportedTotal,
+                periodo_inicio: pdfHeaderMeta.periodStart,
+                fechamento: pdfHeaderMeta.closingDate,
+                proximo_fechamento: pdfHeaderMeta.nextClosingDate,
+                pagamento_minimo: pdfHeaderMeta.minimumPayment,
+                limite_total: pdfHeaderMeta.creditLimit,
+                limite_utilizado: pdfHeaderMeta.usedLimit,
               },
               transacoes: localPdf.items.map((item) => {
                 const inst = detectInvoiceInstallment(item.description);
@@ -599,8 +624,43 @@ export const CardSpreadsheetImportTab: React.FC<CardSpreadsheetImportTabProps> =
     ? auditedRows.filter((r) => r.isDuplicate).length
     : mappedRows.filter((r) => r.isDuplicate).length;
 
+  const auditedSelectionDivergence = useMemo(() => {
+    if (!auditedResult) {
+      return {
+        hasDivergence: false,
+        reportedTotalCents: cents(0),
+        selectedNetCents: cents(0),
+        divergenceCents: cents(0),
+      };
+    }
+    const reportedCents = toCents(
+      Math.max(0, auditedResult.resumo_fatura.valor_total_identificado || 0)
+    ) as number;
+    let selectedNetNum = 0;
+    for (const r of auditedRows) {
+      if (!r.selected || r.hasValidationError || r.amountCents <= 0) continue;
+      selectedNetNum +=
+        r.direction === 'INCOME' ? -(r.amountCents as number) : (r.amountCents as number);
+    }
+    const clampedSelected = Math.max(0, selectedNetNum);
+    const diff = reportedCents > 0 ? Math.abs(reportedCents - clampedSelected) : 0;
+    return {
+      hasDivergence: reportedCents > 0 && diff > 5,
+      reportedTotalCents: cents(reportedCents),
+      selectedNetCents: cents(clampedSelected),
+      divergenceCents: cents(diff),
+    };
+  }, [auditedResult, auditedRows]);
+
   const commitImport = () => {
     if (isAuditedMode) {
+      if (auditedSelectionDivergence.hasDivergence && !divergenceAck) {
+        setErrorMsg(
+          'Confirme que conferiu a divergência entre o total do documento e os itens selecionados.'
+        );
+        setAwaitingConfirm(false);
+        return;
+      }
       const items = buildAuditedCardTransactions({
         rows: auditedRows,
         targetCard: card,
@@ -614,10 +674,26 @@ export const CardSpreadsheetImportTab: React.FC<CardSpreadsheetImportTabProps> =
         return;
       }
 
+      const firstConfirmed = items.find((i) => i.status === 'CONFIRMED');
+      const resMeta = auditedResult?.resumo_fatura;
       const res = onCommitCardImport(items, {
         fileName: auditedFileName || 'fatura_auditada',
         batchFingerprint,
         cardId: card.id,
+        invoiceMeta: {
+          cycleYm: firstConfirmed?.billingCycleYm,
+          periodStart: resMeta?.periodo_inicio ?? null,
+          closingDate: resMeta?.fechamento ?? firstConfirmed?.billingClosingDate ?? null,
+          dueDate: resMeta?.vencimento ?? firstConfirmed?.billingDueDate ?? null,
+          nextClosingDate: resMeta?.proximo_fechamento ?? null,
+          totalAmount:
+            resMeta?.valor_total_identificado && resMeta.valor_total_identificado > 0
+              ? resMeta.valor_total_identificado
+              : fromCents(auditedSelectionDivergence.selectedNetCents),
+          minimumPayment: resMeta?.pagamento_minimo ?? null,
+          creditLimit: resMeta?.limite_total ?? null,
+          usedLimit: resMeta?.limite_utilizado ?? null,
+        },
       });
       if (onUpsertCategoryRules) {
         const learned = buildLearnedClassificationRules({
@@ -960,29 +1036,83 @@ export const CardSpreadsheetImportTab: React.FC<CardSpreadsheetImportTabProps> =
             {/* Phase 3 (6.3) & Phase 4 Invoice Integrity Breakdown & Installment Commitments */}
             {invoiceAuditReport && (
               <div className="space-y-3 pt-1">
-                {invoiceAuditReport.hasDivergence && (
-                  <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2">
-                    <AlertTriangle size={16} className="shrink-0 mt-0.5" />
-                    <div className="space-y-0.5">
-                      <strong className="block">
-                        Divergência entre Total Informado e Soma Calculada (valores preservados)
-                      </strong>
+                {(auditedResult.resumo_fatura.periodo_inicio ||
+                  auditedResult.resumo_fatura.fechamento ||
+                  auditedResult.resumo_fatura.proximo_fechamento ||
+                  auditedResult.resumo_fatura.limite_total ||
+                  auditedResult.resumo_fatura.limite_utilizado ||
+                  auditedResult.resumo_fatura.pagamento_minimo) && (
+                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/70 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-[#475569] dark:text-slate-300">
+                    {auditedResult.resumo_fatura.periodo_inicio && (
                       <span>
-                        Total informado no documento:{' '}
-                        <strong>
-                          {formatarValor(fromCents(invoiceAuditReport.reportedTotalCents), hideValues)}
-                        </strong>{' '}
-                        · Soma calculada:{' '}
-                        <strong>
-                          {formatarValor(fromCents(invoiceAuditReport.calculatedNetCents), hideValues)}
-                        </strong>{' '}
-                        · Diferença:{' '}
-                        <strong>
-                          {formatarValor(fromCents(invoiceAuditReport.divergenceCents), hideValues)}
-                        </strong>
-                        . Nenhum valor foi ajustado artificialmente.
+                        Período: <strong>{formatDateBR(auditedResult.resumo_fatura.periodo_inicio)}</strong>
+                        {auditedResult.resumo_fatura.fechamento
+                          ? ` a ${formatDateBR(auditedResult.resumo_fatura.fechamento)}`
+                          : ''}
                       </span>
+                    )}
+                    {!auditedResult.resumo_fatura.periodo_inicio && auditedResult.resumo_fatura.fechamento && (
+                      <span>
+                        Fechamento: <strong>{formatDateBR(auditedResult.resumo_fatura.fechamento)}</strong>
+                      </span>
+                    )}
+                    {auditedResult.resumo_fatura.proximo_fechamento && (
+                      <span>
+                        Próx. fechamento: <strong>{formatDateBR(auditedResult.resumo_fatura.proximo_fechamento)}</strong>
+                      </span>
+                    )}
+                    {auditedResult.resumo_fatura.limite_total != null && auditedResult.resumo_fatura.limite_total > 0 && (
+                      <span>
+                        Limite total: <strong>{formatarValor(auditedResult.resumo_fatura.limite_total, hideValues)}</strong>
+                      </span>
+                    )}
+                    {auditedResult.resumo_fatura.limite_utilizado != null && auditedResult.resumo_fatura.limite_utilizado > 0 && (
+                      <span>
+                        Limite utilizado: <strong>{formatarValor(auditedResult.resumo_fatura.limite_utilizado, hideValues)}</strong>
+                      </span>
+                    )}
+                    {auditedResult.resumo_fatura.pagamento_minimo != null && auditedResult.resumo_fatura.pagamento_minimo > 0 && (
+                      <span>
+                        Pgto mínimo: <strong>{formatarValor(auditedResult.resumo_fatura.pagamento_minimo, hideValues)}</strong>
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {(invoiceAuditReport.hasDivergence || auditedSelectionDivergence.hasDivergence) && (
+                  <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700 text-xs text-amber-900 dark:text-amber-200 space-y-2">
+                    <div className="flex items-start gap-2">
+                      <AlertTriangle size={16} className="shrink-0 mt-0.5" />
+                      <div className="space-y-0.5">
+                        <strong className="block">
+                          Divergência entre Total do Documento e Soma Selecionada (valores preservados)
+                        </strong>
+                        <span>
+                          Total informado no documento:{' '}
+                          <strong>
+                            {formatarValor(fromCents(auditedSelectionDivergence.reportedTotalCents), hideValues)}
+                          </strong>{' '}
+                          · Soma dos selecionados:{' '}
+                          <strong>
+                            {formatarValor(fromCents(auditedSelectionDivergence.selectedNetCents), hideValues)}
+                          </strong>{' '}
+                          · Diferença:{' '}
+                          <strong>
+                            {formatarValor(fromCents(auditedSelectionDivergence.divergenceCents), hideValues)}
+                          </strong>
+                          .
+                        </span>
+                      </div>
                     </div>
+                    <label className="flex items-center gap-2 font-semibold cursor-pointer pt-1 border-t border-amber-200/80 dark:border-amber-800/70">
+                      <input
+                        type="checkbox"
+                        checked={divergenceAck}
+                        onChange={(e) => setDivergenceAck(e.target.checked)}
+                        className="w-4 h-4 accent-amber-600 shrink-0"
+                      />
+                      <span>Confirmo que conferi a diferença de valores e desejo importar mesmo assim</span>
+                    </label>
                   </div>
                 )}
 
@@ -1145,6 +1275,11 @@ export const CardSpreadsheetImportTab: React.FC<CardSpreadsheetImportTabProps> =
                             {row.duplicateReason}
                           </span>
                         )}
+                        {!row.isDuplicate && row.isPossibleDuplicate && (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 text-[10px] font-bold">
+                            Possível duplicata na mesma data
+                          </span>
+                        )}
                       </div>
                     </div>
                   </label>
@@ -1268,7 +1403,10 @@ export const CardSpreadsheetImportTab: React.FC<CardSpreadsheetImportTabProps> =
               <div className="flex justify-end">
                 <button
                   type="button"
-                  disabled={selectedCount === 0}
+                  disabled={
+                    selectedCount === 0 ||
+                    (auditedSelectionDivergence.hasDivergence && !divergenceAck)
+                  }
                   onClick={() => setAwaitingConfirm(true)}
                   className="min-h-11 px-5 rounded-xl bg-[#059669] hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold disabled:opacity-40 cursor-pointer"
                 >
@@ -1379,6 +1517,63 @@ export const CardSpreadsheetImportTab: React.FC<CardSpreadsheetImportTabProps> =
                 ))}
               </select>
             </div>
+            <div>
+              <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                Coluna Parcela
+              </label>
+              <select
+                value={mapping.installmentCol ?? -1}
+                onChange={(e) =>
+                  setMapping({ ...mapping, installmentCol: Number(e.target.value) })
+                }
+                className="w-full min-h-9 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
+              >
+                <option value={-1}>Detectar na descrição</option>
+                {headers.map((h, i) => (
+                  <option key={i} value={i}>
+                    Col {i + 1}: {h || '—'}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                Coluna Tipo
+              </label>
+              <select
+                value={mapping.typeCol}
+                onChange={(e) =>
+                  setMapping({ ...mapping, typeCol: Number(e.target.value) })
+                }
+                className="w-full min-h-9 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
+              >
+                <option value={-1}>Auto-detectar</option>
+                {headers.map((h, i) => (
+                  <option key={i} value={i}>
+                    Col {i + 1}: {h || '—'}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                Coluna Situação
+              </label>
+              <select
+                value={mapping.statusCol ?? -1}
+                onChange={(e) =>
+                  setMapping({ ...mapping, statusCol: Number(e.target.value) })
+                }
+                className="w-full min-h-9 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
+              >
+                <option value={-1}>Automática (ciclo)</option>
+                {headers.map((h, i) => (
+                  <option key={i} value={i}>
+                    Col {i + 1}: {h || '—'}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-80 overflow-y-auto border border-slate-100 dark:border-slate-800 rounded-xl">
@@ -1413,6 +1608,11 @@ export const CardSpreadsheetImportTab: React.FC<CardSpreadsheetImportTabProps> =
                       {row.isDuplicate && (
                         <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 text-[10px] font-bold">
                           {row.duplicateReason}
+                        </span>
+                      )}
+                      {!row.isDuplicate && row.isPossibleDuplicate && (
+                        <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 text-[10px] font-bold">
+                          Possível duplicata na mesma data
                         </span>
                       )}
                       {row.hasValidationError && (

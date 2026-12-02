@@ -17,6 +17,7 @@ import { formatarValor } from '../../utils/formatters';
 import { usePrivacy } from '../../contexts/PrivacyContext';
 import {
   AlertCircle,
+  AlertTriangle,
   CalendarClock,
   CheckCircle2,
   FileText,
@@ -36,7 +37,22 @@ interface CardInvoiceImportModalProps {
   onClose: () => void;
   onCommitCardImport: (
     items: Omit<Transaction, 'id'>[],
-    meta: { fileName: string; batchFingerprint: string; cardId: string }
+    meta: {
+      fileName: string;
+      batchFingerprint: string;
+      cardId: string;
+      invoiceMeta?: {
+        cycleYm?: string;
+        periodStart?: string | null;
+        closingDate?: string | null;
+        dueDate?: string | null;
+        nextClosingDate?: string | null;
+        totalAmount?: number;
+        minimumPayment?: number | null;
+        creditLimit?: number | null;
+        usedLimit?: number | null;
+      };
+    }
   ) => { acceptedCount: number; skippedDuplicatesCount: number };
   onUpsertCategoryRules?: (rules: CategoryRule[]) => void;
 }
@@ -65,6 +81,7 @@ export const CardInvoiceImportModal: React.FC<CardInvoiceImportModalProps> = ({
   const [generateFutureInstallments, setGenerateFutureInstallments] = useState(true);
   const [learnRulesOnConfirm, setLearnRulesOnConfirm] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [divergenceAck, setDivergenceAck] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [commitSuccessMsg, setCommitSuccessMsg] = useState('');
 
@@ -88,6 +105,7 @@ export const CardInvoiceImportModal: React.FC<CardInvoiceImportModalProps> = ({
     setFileMime('');
     setPreview(null);
     setRows([]);
+    setDivergenceAck(false);
     setErrorMsg('');
     setCommitSuccessMsg('');
     setBusy(false);
@@ -105,6 +123,7 @@ export const CardInvoiceImportModal: React.FC<CardInvoiceImportModalProps> = ({
     card: CreditCard
   ) => {
     setBusy(true);
+    setDivergenceAck(false);
     setErrorMsg('');
     setCommitSuccessMsg('');
     try {
@@ -181,9 +200,20 @@ export const CardInvoiceImportModal: React.FC<CardInvoiceImportModalProps> = ({
       }
     }
 
+    const clampedSelectedNet = Math.max(0, selectedNetCents);
+    const reportedTotalCents = preview?.reportedTotalCents ?? cents(0);
+    const divergenceCents =
+      (reportedTotalCents as number) > 0
+        ? Math.abs((reportedTotalCents as number) - clampedSelectedNet)
+        : 0;
+    const hasDivergence = (reportedTotalCents as number) > 0 && divergenceCents > 5;
+
     return {
-      totalFaturaCents: preview?.invoiceTotalCents ?? cents(Math.max(0, selectedNetCents)),
-      selectedNetCents: cents(Math.max(0, selectedNetCents)),
+      totalFaturaCents: preview?.invoiceTotalCents ?? cents(clampedSelectedNet),
+      reportedTotalCents,
+      selectedNetCents: cents(clampedSelectedNet),
+      divergenceCents: cents(divergenceCents),
+      hasDivergence,
       selectedCount,
       futureInstallmentsCount,
       ignoredDuplicatesCount,
@@ -214,6 +244,10 @@ export const CardInvoiceImportModal: React.FC<CardInvoiceImportModalProps> = ({
 
   const handleConfirmAndImport = () => {
     if (!targetCard) return;
+    if (summary.hasDivergence && !divergenceAck) {
+      setErrorMsg('Confirme que conferiu a divergência entre o total do documento e os itens selecionados.');
+      return;
+    }
     setErrorMsg('');
 
     const importBatchId = `imp-card-${Date.now()}`;
@@ -238,10 +272,26 @@ export const CardInvoiceImportModal: React.FC<CardInvoiceImportModalProps> = ({
       sampleSignature: payload[0]?.import_hash || targetCard.id,
     });
 
+    const firstConfirmed = payload.find((t) => t.status === 'CONFIRMED');
+    const invMeta = preview?.invoiceMetadata;
     const result = onCommitCardImport(payload, {
       fileName: fileName || `fatura_${targetCard.cardName}`,
       batchFingerprint: fingerprint,
       cardId: targetCard.id,
+      invoiceMeta: {
+        cycleYm: firstConfirmed?.billingCycleYm,
+        periodStart: invMeta?.periodStart ?? null,
+        closingDate: invMeta?.closingDate ?? firstConfirmed?.billingClosingDate ?? null,
+        dueDate: invMeta?.dueDate ?? preview?.dueDate ?? firstConfirmed?.billingDueDate ?? null,
+        nextClosingDate: invMeta?.nextClosingDate ?? null,
+        totalAmount:
+          invMeta?.reportedTotal && invMeta.reportedTotal > 0
+            ? invMeta.reportedTotal
+            : fromCents(summary.selectedNetCents),
+        minimumPayment: invMeta?.minimumPayment ?? null,
+        creditLimit: invMeta?.creditLimit ?? null,
+        usedLimit: invMeta?.usedLimit ?? null,
+      },
     });
 
     let learnedCount = 0;
@@ -428,6 +478,80 @@ export const CardInvoiceImportModal: React.FC<CardInvoiceImportModalProps> = ({
                   </div>
                 </div>
 
+                {preview.invoiceMetadata &&
+                  (preview.invoiceMetadata.periodStart ||
+                    preview.invoiceMetadata.closingDate ||
+                    preview.invoiceMetadata.nextClosingDate ||
+                    preview.invoiceMetadata.creditLimit ||
+                    preview.invoiceMetadata.usedLimit ||
+                    preview.invoiceMetadata.minimumPayment) && (
+                    <div className="p-3 rounded-xl bg-slate-50/90 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-[#475569] dark:text-slate-300">
+                      {preview.invoiceMetadata.periodStart && (
+                        <span>
+                          Período: <strong>{formatDateBR(preview.invoiceMetadata.periodStart)}</strong>
+                          {preview.invoiceMetadata.closingDate
+                            ? ` a ${formatDateBR(preview.invoiceMetadata.closingDate)}`
+                            : ''}
+                        </span>
+                      )}
+                      {!preview.invoiceMetadata.periodStart && preview.invoiceMetadata.closingDate && (
+                        <span>
+                          Fechamento: <strong>{formatDateBR(preview.invoiceMetadata.closingDate)}</strong>
+                        </span>
+                      )}
+                      {preview.invoiceMetadata.nextClosingDate && (
+                        <span>
+                          Próx. fechamento: <strong>{formatDateBR(preview.invoiceMetadata.nextClosingDate)}</strong>
+                        </span>
+                      )}
+                      {preview.invoiceMetadata.creditLimit != null && preview.invoiceMetadata.creditLimit > 0 && (
+                        <span>
+                          Limite total: <strong>{formatarValor(preview.invoiceMetadata.creditLimit, hideValues)}</strong>
+                        </span>
+                      )}
+                      {preview.invoiceMetadata.usedLimit != null && preview.invoiceMetadata.usedLimit > 0 && (
+                        <span>
+                          Limite utilizado: <strong>{formatarValor(preview.invoiceMetadata.usedLimit, hideValues)}</strong>
+                        </span>
+                      )}
+                      {preview.invoiceMetadata.minimumPayment != null && preview.invoiceMetadata.minimumPayment > 0 && (
+                        <span>
+                          Pgto mínimo: <strong>{formatarValor(preview.invoiceMetadata.minimumPayment, hideValues)}</strong>
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                {summary.hasDivergence && (
+                  <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700 text-xs text-amber-900 dark:text-amber-200 space-y-2">
+                    <div className="flex items-start gap-2">
+                      <AlertTriangle size={16} className="shrink-0 mt-0.5 text-amber-700 dark:text-amber-300" />
+                      <div className="space-y-0.5">
+                        <strong className="block">
+                          Divergência entre Total do Documento e Soma dos Lançamentos Selecionados
+                        </strong>
+                        <span>
+                          Total do documento/PDF:{' '}
+                          <strong>{formatarValor(fromCents(summary.reportedTotalCents), hideValues)}</strong>
+                          {' · '}Soma dos selecionados:{' '}
+                          <strong>{formatarValor(fromCents(summary.selectedNetCents), hideValues)}</strong>
+                          {' · '}Diferença:{' '}
+                          <strong>{formatarValor(fromCents(summary.divergenceCents), hideValues)}</strong>
+                        </span>
+                      </div>
+                    </div>
+                    <label className="flex items-center gap-2 font-semibold cursor-pointer pt-1 border-t border-amber-200/80 dark:border-amber-800/70">
+                      <input
+                        type="checkbox"
+                        checked={divergenceAck}
+                        onChange={(e) => setDivergenceAck(e.target.checked)}
+                        className="w-4 h-4 accent-amber-600 shrink-0"
+                      />
+                      <span>Confirmo que conferi a diferença de valores e desejo importar mesmo assim</span>
+                    </label>
+                  </div>
+                )}
+
                 {/* Options */}
                 <div className="space-y-2">
                   {summary.futureInstallmentsCount > 0 && (
@@ -500,6 +624,11 @@ export const CardInvoiceImportModal: React.FC<CardInvoiceImportModalProps> = ({
                               {row.alreadyImported && (
                                 <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 text-[10px] font-bold inline-flex items-center gap-1">
                                   <ShieldCheck size={10} /> Já importado
+                                </span>
+                              )}
+                              {!row.alreadyImported && row.isPossibleDuplicate && (
+                                <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 text-[10px] font-bold inline-flex items-center gap-1">
+                                  <AlertTriangle size={10} /> Possível duplicata na mesma data
                                 </span>
                               )}
                             </div>
@@ -579,7 +708,11 @@ export const CardInvoiceImportModal: React.FC<CardInvoiceImportModalProps> = ({
                   </button>
                   <button
                     type="button"
-                    disabled={busy || summary.selectedCount === 0}
+                    disabled={
+                      busy ||
+                      summary.selectedCount === 0 ||
+                      (summary.hasDivergence && !divergenceAck)
+                    }
                     onClick={handleConfirmAndImport}
                     className="flex-[1.6] min-h-11 px-5 rounded-xl bg-[#059669] hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-40 cursor-pointer"
                   >

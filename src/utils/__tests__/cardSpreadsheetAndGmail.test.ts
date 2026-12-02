@@ -76,11 +76,16 @@ describe('Módulo Planilha Própria & Calendário de Cartão de Crédito + Gmail
     expect(beforeClose.closingDate).toBe('2026-04-10');
     expect(beforeClose.dueDate).toBe('2026-04-17');
 
-    // On or after closing day moves to next cycle
+    // On closing day stays in current cycle; strictly after closing day rolls to next cycle
     const onClose = computeBillingCycleDates('2026-04-10', 10, 17);
-    expect(onClose.cycleYm).toBe('2026-05');
-    expect(onClose.closingDate).toBe('2026-05-10');
-    expect(onClose.dueDate).toBe('2026-05-17');
+    expect(onClose.cycleYm).toBe('2026-04');
+    expect(onClose.closingDate).toBe('2026-04-10');
+    expect(onClose.dueDate).toBe('2026-04-17');
+
+    const afterClose = computeBillingCycleDates('2026-04-11', 10, 17);
+    expect(afterClose.cycleYm).toBe('2026-05');
+    expect(afterClose.closingDate).toBe('2026-05-10');
+    expect(afterClose.dueDate).toBe('2026-05-17');
 
     // Due day <= closing day rolls dueDate to following month, clamping Feb cleanly
     const crossMonth = computeBillingCycleDates('2026-01-27', 25, 5);
