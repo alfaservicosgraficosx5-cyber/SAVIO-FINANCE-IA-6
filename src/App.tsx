@@ -29,7 +29,14 @@ import {
 } from './data/initialData';
 import { calculateAccountBalances } from './utils/financeCalculations';
 import { isCardBillPaymentTransaction } from './domain/accounts/BalanceCalculator';
-import { consolidateFinance } from './domain/finance/FinanceConsolidationService';
+import { consolidateFinance, type FinanceFilters } from './domain/finance/FinanceConsolidationService';
+import {
+  buildCardRouteUrl,
+  loadPersistedActiveCardId,
+  parseCardRouteFromLocation,
+  persistActiveCardId,
+  type CardIndicatorSlug,
+} from './domain/cards/cardRoutes';
 import {
   deriveCardWithDynamicInvoice,
   migrateLegacyCardTransactions,
@@ -117,7 +124,7 @@ import { DashboardView } from './components/DashboardView';
 import { CpfView } from './components/CpfView';
 import { CnpjView } from './components/CnpjView';
 import { AccountsView } from './components/AccountsView';
-import { CardsView } from './components/CardsView';
+import { CardsView, type CardWorkspaceTab } from './components/CardsView';
 import { BoletosView } from './components/BoletosView';
 import { DebtsView } from './components/DebtsView';
 import { PlanningView } from './components/PlanningView';
@@ -216,7 +223,14 @@ import {
 } from './services/dataProtectionService';
 
 export default function App() {
-  const [currentTab, setCurrentTab] = useState('dashboard');
+  const [initialCardRoute] = useState(() =>
+    typeof window !== 'undefined'
+      ? parseCardRouteFromLocation(window.location.pathname, window.location.search)
+      : null
+  );
+  const [currentTab, setCurrentTab] = useState(() =>
+    initialCardRoute ? 'cards' : 'dashboard'
+  );
   const [drilldownFilter, setDrilldownFilter] = useState<LedgerDrilldownFilter | null>(null);
   const [scope, setScope] = useState<EntityScope>('CONSOLIDATED');
   const [period, setPeriod] = useState(() => currentMonthLocal());
@@ -271,7 +285,24 @@ export default function App() {
   const [defaultModalCardId, setDefaultModalCardId] = useState<string | null>(null);
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
   const [selectedAccountIdForAnalytics, setSelectedAccountIdForAnalytics] = useState<string | null>(null);
-  const [selectedCardIdForAnalytics, setSelectedCardIdForAnalytics] = useState<string | null>(null);
+  const [selectedCardIdForAnalytics, setSelectedCardIdForAnalytics] = useState<string | null>(() => {
+    if (!initialCardRoute) return null;
+    const restored = initialCardRoute.cardId || loadPersistedActiveCardId();
+    if (restored) persistActiveCardId(restored);
+    return restored;
+  });
+  const [activeCardIndicator, setActiveCardIndicator] = useState<CardIndicatorSlug | null>(
+    () => initialCardRoute?.indicator || null
+  );
+  const [cardWorkspaceInitialTab, setCardWorkspaceInitialTab] = useState<
+    CardWorkspaceTab | undefined
+  >(() => (initialCardRoute?.view === 'analytics' ? 'ANALYTICS' : undefined));
+  const [cardIndicatorFilters, setCardIndicatorFilters] = useState<FinanceFilters>(
+    () => initialCardRoute?.filters || {}
+  );
+  const [cardIndicatorCycleYm, setCardIndicatorCycleYm] = useState<string | undefined>(
+    () => initialCardRoute?.cycleYm
+  );
   const [feedbackBanner, setFeedbackBanner] = useState<string | null>(null);
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
   const [isCloudSheetModalOpen, setIsCloudSheetModalOpen] = useState(false);
@@ -333,17 +364,96 @@ export default function App() {
       };
     });
 
-  const handleNavigate = useCallback((tab: string, filter?: LedgerDrilldownFilter) => {
-    setCurrentTab(tab);
-    setDrilldownFilter(filter || null);
-    if (tab === 'cpf') {
-      setScope('CPF');
-    } else if (tab === 'cnpj') {
-      setScope('CNPJ');
-    } else if (tab === 'dashboard') {
-      setScope('CONSOLIDATED');
-    }
+  const pushCardBrowserUrl = useCallback(
+    (
+      params: {
+        indicator?: CardIndicatorSlug | null;
+        cardId?: string | null;
+        view?: 'portfolio' | 'analytics';
+        cycleYm?: string;
+        filters?: FinanceFilters;
+      },
+      replace = false
+    ) => {
+      if (typeof window === 'undefined' || !window.history) return;
+      const nextUrl = buildCardRouteUrl(params);
+      const currUrl = `${window.location.pathname}${window.location.search}`;
+      if (currUrl !== nextUrl) {
+        const historyState = { tab: 'cards', ...params };
+        if (replace) {
+          window.history.replaceState(historyState, '', nextUrl);
+        } else {
+          window.history.pushState(historyState, '', nextUrl);
+        }
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handlePopState = (event: PopStateEvent) => {
+      const parsed = parseCardRouteFromLocation(
+        window.location.pathname,
+        window.location.search
+      );
+      if (parsed) {
+        setCurrentTab('cards');
+        setActiveCardIndicator(parsed.indicator || null);
+        setCardWorkspaceInitialTab(parsed.view === 'analytics' ? 'ANALYTICS' : undefined);
+        const nextCardId =
+          parsed.cardId || (parsed.indicator ? loadPersistedActiveCardId() : null);
+        setSelectedCardIdForAnalytics(nextCardId);
+        if (nextCardId) persistActiveCardId(nextCardId);
+        setCardIndicatorFilters(parsed.filters || {});
+        setCardIndicatorCycleYm(parsed.cycleYm);
+      } else {
+        setActiveCardIndicator(null);
+        setCardWorkspaceInitialTab(undefined);
+        const stateTab =
+          event.state && typeof event.state.tab === 'string' ? event.state.tab : 'dashboard';
+        setCurrentTab(stateTab);
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
   }, []);
+
+  const handleNavigate = useCallback(
+    (tab: string, filter?: LedgerDrilldownFilter) => {
+      setCurrentTab(tab);
+      setDrilldownFilter(filter || null);
+      if (tab !== 'cards') {
+        setActiveCardIndicator(null);
+        setCardWorkspaceInitialTab(undefined);
+        if (
+          typeof window !== 'undefined' &&
+          window.history &&
+          window.location.pathname.startsWith('/cartoes')
+        ) {
+          window.history.pushState({ tab }, '', '/');
+        }
+      } else if (
+        typeof window !== 'undefined' &&
+        window.history &&
+        !window.location.pathname.startsWith('/cartoes')
+      ) {
+        pushCardBrowserUrl({
+          indicator: null,
+          cardId: selectedCardIdForAnalytics,
+          view: selectedCardIdForAnalytics ? 'analytics' : 'portfolio',
+        });
+      }
+      if (tab === 'cpf') {
+        setScope('CPF');
+      } else if (tab === 'cnpj') {
+        setScope('CNPJ');
+      } else if (tab === 'dashboard') {
+        setScope('CONSOLIDATED');
+      }
+    },
+    [pushCardBrowserUrl, selectedCardIdForAnalytics]
+  );
 
   const triggerUndo = useCallback((label: string, restore: () => void) => {
     if (undoTimerRef.current) {
@@ -3183,7 +3293,88 @@ export default function App() {
               transactions={transactions}
               categoryRules={categoryRules}
               selectedCardId={selectedCardIdForAnalytics}
-              onClearSelectedCard={() => setSelectedCardIdForAnalytics(null)}
+              activeIndicator={activeCardIndicator}
+              initialWorkspaceTab={cardWorkspaceInitialTab}
+              initialIndicatorFilters={cardIndicatorFilters}
+              initialIndicatorCycleYm={cardIndicatorCycleYm}
+              onSelectActiveCard={(cardId) => {
+                setSelectedCardIdForAnalytics(cardId);
+                persistActiveCardId(cardId);
+                if (!activeCardIndicator) {
+                  pushCardBrowserUrl(
+                    {
+                      indicator: null,
+                      cardId,
+                      view: cardId ? 'analytics' : 'portfolio',
+                    },
+                    true
+                  );
+                }
+              }}
+              onOpenIndicator={(indicator, cardId, filters) => {
+                setSelectedCardIdForAnalytics(cardId);
+                persistActiveCardId(cardId);
+                setActiveCardIndicator(indicator);
+                setCardWorkspaceInitialTab('ANALYTICS');
+                const nextFilters = filters || cardIndicatorFilters;
+                setCardIndicatorFilters(nextFilters);
+                pushCardBrowserUrl({
+                  indicator,
+                  cardId,
+                  filters: nextFilters,
+                  cycleYm: indicator === 'proxima-fatura' ? cardIndicatorCycleYm : undefined,
+                });
+              }}
+              onCloseIndicator={(cardId, filters) => {
+                setActiveCardIndicator(null);
+                setCardWorkspaceInitialTab(cardId ? 'ANALYTICS' : undefined);
+                setSelectedCardIdForAnalytics(cardId || null);
+                if (filters) setCardIndicatorFilters(filters);
+                pushCardBrowserUrl({
+                  indicator: null,
+                  cardId: cardId || null,
+                  view: cardId ? 'analytics' : 'portfolio',
+                  filters: filters || cardIndicatorFilters,
+                });
+              }}
+              onIndicatorFiltersChange={(filters) => {
+                setCardIndicatorFilters(filters);
+                if (activeCardIndicator) {
+                  pushCardBrowserUrl(
+                    {
+                      indicator: activeCardIndicator,
+                      cardId: selectedCardIdForAnalytics,
+                      filters,
+                      cycleYm:
+                        activeCardIndicator === 'proxima-fatura'
+                          ? cardIndicatorCycleYm
+                          : undefined,
+                    },
+                    true
+                  );
+                }
+              }}
+              onIndicatorCycleChange={(cycleYm) => {
+                setCardIndicatorCycleYm(cycleYm);
+                if (activeCardIndicator) {
+                  pushCardBrowserUrl(
+                    {
+                      indicator: activeCardIndicator,
+                      cardId: selectedCardIdForAnalytics,
+                      filters: cardIndicatorFilters,
+                      cycleYm,
+                    },
+                    true
+                  );
+                }
+              }}
+              onClearSelectedCard={() => {
+                setSelectedCardIdForAnalytics(null);
+                setActiveCardIndicator(null);
+                setCardWorkspaceInitialTab(undefined);
+                persistActiveCardId(null);
+                pushCardBrowserUrl({ indicator: null, cardId: null, view: 'portfolio' });
+              }}
               onAddCard={handleAddCard}
               onUpdateCard={handleUpdateCard}
               onPayCardInvoice={handlePayCardInvoice}

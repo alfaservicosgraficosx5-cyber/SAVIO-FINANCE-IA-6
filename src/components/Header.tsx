@@ -320,7 +320,7 @@ export const Header: React.FC<HeaderProps> = ({
                   onClick={onOpenShare}
                   aria-label="Compartilhar ou abrir no celular"
                   title="Compartilhar link e QR Code para celular"
-                  className="hidden lg:grid min-w-9 min-h-9 place-items-center rounded-full hover:bg-slate-100 dark:hover:bg-white/10 text-[#0F172A] dark:text-white transition-colors cursor-pointer"
+                  className="hidden md:grid min-w-9 min-h-9 place-items-center rounded-full hover:bg-slate-100 dark:hover:bg-white/10 text-[#0F172A] dark:text-white transition-colors cursor-pointer"
                 >
                   <Share2 size={17} strokeWidth={1.75} />
                 </button>

@@ -11,6 +11,9 @@ interface FinanceSummaryCardProps {
   icon?: React.ReactNode;
   onClick?: () => void;
   footerRight?: React.ReactNode;
+  ariaLabel?: string;
+  hintText?: string;
+  active?: boolean;
 }
 
 export const FinanceSummaryCard: React.FC<FinanceSummaryCardProps> = ({
@@ -21,6 +24,9 @@ export const FinanceSummaryCard: React.FC<FinanceSummaryCardProps> = ({
   icon,
   onClick,
   footerRight,
+  ariaLabel,
+  hintText,
+  active = false,
 }) => {
   const { hideValues } = usePrivacy();
 
@@ -45,10 +51,17 @@ export const FinanceSummaryCard: React.FC<FinanceSummaryCardProps> = ({
   const content = (
     <>
       <div className="flex items-center justify-between gap-2">
-        <span className="font-sans text-xs font-medium text-[#64748B] dark:text-slate-300 truncate">
+        <span className="font-sans text-xs font-medium text-[#64748B] dark:text-slate-300 truncate group-hover:text-[#0F172A] dark:group-hover:text-white transition-colors">
           {title}
         </span>
-        {icon && <span className={badgeClass}>{icon}</span>}
+        {icon && (
+          <span
+            aria-hidden="true"
+            className={`${badgeClass} shrink-0 pointer-events-none transition-transform duration-150 group-hover:scale-105`}
+          >
+            {icon}
+          </span>
+        )}
       </div>
       <div className={`font-money text-lg sm:text-2xl font-extrabold mt-1 ${valueColorClass}`}>
         {formatarValor(value, hideValues)}
@@ -56,7 +69,17 @@ export const FinanceSummaryCard: React.FC<FinanceSummaryCardProps> = ({
       {(subtitle || footerRight || onClick) && (
         <div className="flex items-center justify-between gap-2 mt-1.5 text-[11px] text-[#64748B] dark:text-slate-300">
           <span className="truncate">{subtitle}</span>
-          {footerRight || (onClick && <ChevronRight size={13} strokeWidth={1.75} className="shrink-0" />)}
+          {footerRight ||
+            (onClick && (
+              <span className="inline-flex items-center gap-0.5 font-semibold text-[#059669] dark:text-[#10B981] shrink-0">
+                {hintText && <span className="hidden sm:inline">{hintText}</span>}
+                <ChevronRight
+                  size={13}
+                  strokeWidth={2}
+                  className="shrink-0 transition-transform duration-150 group-hover:translate-x-0.5"
+                />
+              </span>
+            ))}
         </div>
       )}
     </>
@@ -67,7 +90,10 @@ export const FinanceSummaryCard: React.FC<FinanceSummaryCardProps> = ({
       <button
         type="button"
         onClick={onClick}
-        className="sf-card-interactive text-left p-4 sm:p-5 flex flex-col justify-between cursor-pointer w-full"
+        aria-label={ariaLabel || `Abrir detalhamento de ${title}`}
+        className={`sf-card-interactive group text-left p-4 sm:p-5 flex flex-col justify-between cursor-pointer w-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[#059669] ${
+          active ? 'ring-2 ring-[#059669] border-[#059669]' : ''
+        }`}
       >
         {content}
       </button>

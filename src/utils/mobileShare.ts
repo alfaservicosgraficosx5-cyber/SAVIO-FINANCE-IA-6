@@ -5,7 +5,7 @@ export interface MobileShareUrlInfo {
   isShareReadyUrl: boolean;
 }
 
-const DEFAULT_FALLBACK_ORIGIN = 'https://ais-pre-2xdpp3ff5dutnv5tik5o67-90800945332.us-west1.run.app';
+const DEFAULT_FALLBACK_ORIGIN = 'https://ais-pre-dhdxq4edocorbrdvlihtkq-538369928080.us-west2.run.app';
 
 /**
  * Resolves the canonical mobile-compatible share URL.
@@ -21,13 +21,25 @@ export function resolveMobileShareInfo(explicitOrigin?: string): MobileShareUrlI
       ? String(import.meta.env.VITE_SHARED_APP_URL || '').trim()
       : '';
 
-  const currentOrigin =
+  const rawOrigin =
     explicitOrigin?.trim() ||
     (typeof window !== 'undefined' && window.location?.origin
       ? window.location.origin
       : DEFAULT_FALLBACK_ORIGIN);
 
-  const normalizedCurrent = currentOrigin.replace(/\/+$/, '');
+  const normalizedCurrent = (() => {
+    const trimmed = rawOrigin.replace(/\/+$/, '');
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        return parsed.origin;
+      }
+    } catch {
+      // keep trimmed fallback below
+    }
+    return trimmed;
+  })();
+
   const isLocalhost = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(normalizedCurrent);
   const devMatch = normalizedCurrent.match(/^https:\/\/ais-dev-([a-z0-9-]+)\.([a-z0-9.-]+\.run\.app)$/i);
 
@@ -40,7 +52,7 @@ export function resolveMobileShareInfo(explicitOrigin?: string): MobileShareUrlI
   } else if (devMatch) {
     shareUrl = `https://ais-pre-${devMatch[1]}.${devMatch[2]}`;
     isPreviewDevUrl = true;
-  } else if (isLocalhost) {
+  } else if (isLocalhost || !/^https?:\/\//i.test(normalizedCurrent)) {
     shareUrl = DEFAULT_FALLBACK_ORIGIN;
   }
 

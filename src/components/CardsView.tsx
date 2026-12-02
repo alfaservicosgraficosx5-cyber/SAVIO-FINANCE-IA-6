@@ -7,6 +7,8 @@ import {
   Transaction,
 } from '../types';
 import { calculateCardAnalytics } from '../domain/cards/CardAnalyticsService';
+import type { FinanceFilters } from '../domain/finance/FinanceConsolidationService';
+import type { CardIndicatorSlug } from '../domain/cards/cardRoutes';
 import { addMoney, fromCents, parseMoneyInput, subtractMoney, toCents } from '../domain/money/money';
 import { todayLocal } from '../utils/dateUtils';
 import { formatarValor } from '../utils/formatters';
@@ -22,6 +24,7 @@ import { CardSpreadsheetViews } from './cards/CardSpreadsheetViews';
 import { CardSpreadsheetImportTab } from './cards/CardSpreadsheetImportTab';
 import { CardEntryModal } from './cards/CardEntryModal';
 import { CardInvoiceImportModal } from './cards/CardInvoiceImportModal';
+import { CardIndicatorDetailView } from './cards/CardIndicatorDetailView';
 import {
   AlertCircle,
   ArrowLeft,
@@ -40,7 +43,7 @@ import {
   Upload,
 } from 'lucide-react';
 
-type CardWorkspaceTab =
+export type CardWorkspaceTab =
   | 'CALENDAR'
   | 'DAILY'
   | 'ANNUAL'
@@ -55,6 +58,19 @@ interface CardsViewProps {
   transactions?: Transaction[];
   categoryRules?: CategoryRule[];
   selectedCardId?: string | null;
+  activeIndicator?: CardIndicatorSlug | null;
+  initialWorkspaceTab?: CardWorkspaceTab;
+  initialIndicatorFilters?: FinanceFilters;
+  initialIndicatorCycleYm?: string;
+  onSelectActiveCard?: (cardId: string | null) => void;
+  onOpenIndicator?: (
+    indicator: CardIndicatorSlug,
+    cardId: string,
+    filters?: FinanceFilters
+  ) => void;
+  onCloseIndicator?: (cardId: string, filters?: FinanceFilters) => void;
+  onIndicatorFiltersChange?: (filters: FinanceFilters) => void;
+  onIndicatorCycleChange?: (cycleYm: string) => void;
   onClearSelectedCard?: () => void;
   onAddCard: (card: Omit<CreditCardType, 'id'>) => void;
   onUpdateCard?: (cardId: string, updates: Partial<Omit<CreditCardType, 'id'>>) => void;
@@ -95,6 +111,15 @@ export const CardsView: React.FC<CardsViewProps> = ({
   transactions = [],
   categoryRules = [],
   selectedCardId = null,
+  activeIndicator,
+  initialWorkspaceTab,
+  initialIndicatorFilters,
+  initialIndicatorCycleYm,
+  onSelectActiveCard,
+  onOpenIndicator,
+  onCloseIndicator,
+  onIndicatorFiltersChange,
+  onIndicatorCycleChange,
   onClearSelectedCard,
   onAddCard,
   onUpdateCard,
@@ -113,7 +138,15 @@ export const CardsView: React.FC<CardsViewProps> = ({
   const [modalOpen, setModalOpen] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [activeCardId, setActiveCardId] = useState<string | null>(selectedCardId);
-  const [workspaceTab, setWorkspaceTab] = useState<CardWorkspaceTab>('CALENDAR');
+  const [workspaceTab, setWorkspaceTab] = useState<CardWorkspaceTab>(
+    initialWorkspaceTab || 'CALENDAR'
+  );
+  const [localIndicator, setLocalIndicator] = useState<CardIndicatorSlug | null>(null);
+  const [analyticsFilters, setAnalyticsFilters] = useState<FinanceFilters>(
+    () => initialIndicatorFilters || {}
+  );
+  const effectiveIndicator =
+    activeIndicator !== undefined ? activeIndicator : localIndicator;
 
   // Independent calendar navigation state per workspace session
   const today = todayLocal();
@@ -164,15 +197,27 @@ export const CardsView: React.FC<CardsViewProps> = ({
   const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
-    if (selectedCardId) {
-      setActiveCardId(selectedCardId);
-    }
+    setActiveCardId(selectedCardId);
   }, [selectedCardId]);
+
+  useEffect(() => {
+    if (initialWorkspaceTab) {
+      setWorkspaceTab(initialWorkspaceTab);
+    }
+  }, [initialWorkspaceTab]);
+
+  useEffect(() => {
+    if (initialIndicatorFilters) {
+      setAnalyticsFilters(initialIndicatorFilters);
+    }
+  }, [initialIndicatorFilters]);
 
   const activeCard = useMemo(
     () => (activeCardId ? cards.find((c) => c.id === activeCardId) || null : null),
     [cards, activeCardId]
   );
+
+  const detailCard = activeCard || cards[0] || null;
 
   const activeAccounts = useMemo(
     () => accounts.filter((a) => !a.archived),
@@ -365,9 +410,48 @@ export const CardsView: React.FC<CardsViewProps> = ({
     setAwaitingCardUpdateConfirm(false);
   };
 
+  const handleSelectCardInWorkspace = (cardId: string | null) => {
+    setActiveCardId(cardId);
+    onSelectActiveCard?.(cardId);
+  };
+
   const handleOpenCardWorkspace = (card: CreditCardType, tab: CardWorkspaceTab = 'CALENDAR') => {
-    setActiveCardId(card.id);
+    handleSelectCardInWorkspace(card.id);
     setWorkspaceTab(tab);
+    if (onCloseIndicator && effectiveIndicator) {
+      onCloseIndicator(card.id, analyticsFilters);
+    } else {
+      setLocalIndicator(null);
+    }
+  };
+
+  const handleOpenIndicator = (
+    slug: CardIndicatorSlug,
+    cardId: string,
+    nextFilters?: FinanceFilters
+  ) => {
+    const resolvedFilters = nextFilters ?? analyticsFilters;
+    if (nextFilters) {
+      setAnalyticsFilters(nextFilters);
+    }
+    if (activeCardId !== cardId) {
+      handleSelectCardInWorkspace(cardId);
+    }
+    setWorkspaceTab('ANALYTICS');
+    if (onOpenIndicator) {
+      onOpenIndicator(slug, cardId, resolvedFilters);
+    } else {
+      setLocalIndicator(slug);
+    }
+  };
+
+  const handleCloseIndicator = (cardId: string) => {
+    setWorkspaceTab('ANALYTICS');
+    if (onCloseIndicator) {
+      onCloseIndicator(cardId, analyticsFilters);
+    } else {
+      setLocalIndicator(null);
+    }
   };
 
   const handleOpenAddEntryForDate = (date: string) => {
@@ -416,7 +500,56 @@ export const CardsView: React.FC<CardsViewProps> = ({
 
   return (
     <div className="space-y-5 animate-fadeIn min-w-0">
-      {activeCard ? (
+      {effectiveIndicator && detailCard ? (
+        <CardIndicatorDetailView
+          indicator={effectiveIndicator}
+          card={detailCard}
+          cards={cards}
+          transactions={transactions}
+          cardInvoices={cardInvoices}
+          initialFilters={analyticsFilters}
+          initialCycleYm={initialIndicatorCycleYm}
+          onFiltersChange={(next) => {
+            setAnalyticsFilters(next);
+            onIndicatorFiltersChange?.(next);
+          }}
+          onCycleYmChange={onIndicatorCycleChange}
+          onSelectCard={(nextCardId) => {
+            handleOpenIndicator(effectiveIndicator, nextCardId, analyticsFilters);
+          }}
+          onSelectIndicator={(nextSlug) => {
+            handleOpenIndicator(nextSlug, detailCard.id, analyticsFilters);
+          }}
+          onBackToPanel={() => handleCloseIndicator(detailCard.id)}
+          onPayInvoice={(c) => openPayModal(c)}
+          onEditTransaction={handleOpenEditEntry}
+        />
+      ) : effectiveIndicator && cards.length === 0 ? (
+        <div className="sf-card p-6 text-center space-y-3">
+          <p className="text-sm font-semibold text-[#0F172A] dark:text-white">
+            Nenhum cartão cadastrado para exibir este detalhamento.
+          </p>
+          <div className="flex items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                if (onCloseIndicator) onCloseIndicator('', analyticsFilters);
+                else setLocalIndicator(null);
+              }}
+              className="min-h-10 px-4 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-[#0F172A] dark:text-white cursor-pointer"
+            >
+              Voltar ao painel
+            </button>
+            <button
+              type="button"
+              onClick={() => setModalOpen(true)}
+              className="min-h-10 px-4 rounded-xl bg-[#059669] text-white text-xs font-semibold cursor-pointer"
+            >
+              Novo cartão
+            </button>
+          </div>
+        </div>
+      ) : activeCard ? (
         /* Dedicated Independent Per-Card Spreadsheet & Financial Calendar Workspace */
         <div className="space-y-4 min-w-0">
           {/* Top Bar */}
@@ -426,7 +559,7 @@ export const CardsView: React.FC<CardsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    setActiveCardId(null);
+                    handleSelectCardInWorkspace(null);
                     onClearSelectedCard?.();
                   }}
                   className="min-h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-[#0F172A] dark:text-white flex items-center gap-1.5 cursor-pointer shrink-0"
@@ -454,7 +587,7 @@ export const CardsView: React.FC<CardsViewProps> = ({
                 {cards.length > 1 && (
                   <select
                     value={activeCard.id}
-                    onChange={(e) => setActiveCardId(e.target.value)}
+                    onChange={(e) => handleSelectCardInWorkspace(e.target.value)}
                     aria-label="Trocar cartão de crédito"
                     className="min-h-10 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-[#0F172A] dark:text-white max-w-[190px]"
                   >
@@ -619,6 +752,14 @@ export const CardsView: React.FC<CardsViewProps> = ({
               card={activeCard}
               transactions={transactions}
               cardInvoices={cardInvoices}
+              initialFilters={analyticsFilters}
+              onFiltersChange={(next) => {
+                setAnalyticsFilters(next);
+                onIndicatorFiltersChange?.(next);
+              }}
+              onOpenIndicator={(slug, currFilters) =>
+                handleOpenIndicator(slug, activeCard.id, currFilters)
+              }
               onBack={() => setWorkspaceTab('CALENDAR')}
               onPayInvoice={(card) => openPayModal(card)}
               onEditTransaction={handleOpenEditEntry}
@@ -782,22 +923,34 @@ export const CardsView: React.FC<CardsViewProps> = ({
                   <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3">
                     <div className="flex items-center justify-between gap-2">
                       <div>
-                        <small className="text-[11px] text-slate-400 block">
-                          {currentBill === 0 ? 'Fatura quitada' : 'Fatura atual em aberto'}
-                        </small>
-                        <span
-                          className={`font-money text-base font-extrabold ${
-                            currentBill > 0
-                              ? 'text-red-700 dark:text-red-400'
-                              : 'text-[#059669] dark:text-[#10B981]'
-                          }`}
+                        <button
+                          type="button"
+                          onClick={() => handleOpenIndicator('fatura-atual', card.id)}
+                          aria-label={`Detalhar fatura atual de ${card.cardName}`}
+                          className="text-left group cursor-pointer block"
                         >
-                          {formatarValor(currentBill, hideValues)}
-                        </span>
-                        {cardAnalytics.nextBillEstimate > 0 && (
-                          <small className="text-[10px] text-amber-700 dark:text-amber-300 block font-semibold">
-                            Próx. fatura: {formatarValor(cardAnalytics.nextBillEstimate, hideValues)}
+                          <small className="text-[11px] text-slate-400 group-hover:text-[#059669] transition-colors block">
+                            {currentBill === 0 ? 'Fatura quitada' : 'Fatura atual em aberto'} · Detalhar
                           </small>
+                          <span
+                            className={`font-money text-base font-extrabold group-hover:underline ${
+                              currentBill > 0
+                                ? 'text-red-700 dark:text-red-400'
+                                : 'text-[#059669] dark:text-[#10B981]'
+                            }`}
+                          >
+                            {formatarValor(currentBill, hideValues)}
+                          </span>
+                        </button>
+                        {cardAnalytics.nextBillEstimate > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenIndicator('proxima-fatura', card.id)}
+                            aria-label={`Detalhar previsão próxima fatura de ${card.cardName}`}
+                            className="text-[10px] text-amber-700 dark:text-amber-300 hover:underline block font-semibold cursor-pointer mt-0.5 text-left"
+                          >
+                            Próx. fatura: {formatarValor(cardAnalytics.nextBillEstimate, hideValues)}
+                          </button>
                         )}
                       </div>
                       {currentBill > 0 && (

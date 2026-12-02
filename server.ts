@@ -657,9 +657,11 @@ REGRAS ESTRITAS:
     }
   );
 
-  if (process.env.NODE_ENV === 'production' && fs.existsSync(path.resolve('dist'))) {
+  const distDir = path.resolve(import.meta.dirname, 'dist');
+
+  if (process.env.NODE_ENV === 'production' && fs.existsSync(distDir)) {
     app.use(
-      express.static(path.resolve('dist'), {
+      express.static(distDir, {
         setHeaders: (res, filePath) => {
           if (
             filePath.endsWith('index.html') ||
@@ -672,13 +674,17 @@ REGRAS ESTRITAS:
         },
       })
     );
-    app.get('*', (_req, res) => {
+    app.get('/{*splat}', (req, res, next) => {
+      if (req.path.startsWith('/api/')) {
+        return next();
+      }
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-      res.sendFile(path.resolve('dist', 'index.html'));
+      res.sendFile(path.join(distDir, 'index.html'));
     });
   } else {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
+      root: import.meta.dirname,
       server: {
         middlewareMode: true,
         hmr: false,

@@ -24,14 +24,18 @@ interface MobileShareContentProps {
 
 const MobileShareContent: React.FC<MobileShareContentProps> = ({ compact = false }) => {
   const shareInfo = useMemo(() => resolveMobileShareInfo(), []);
+  const [useCurrentUrl, setUseCurrentUrl] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [copied, setCopied] = useState(false);
   const [shareFeedback, setShareFeedback] = useState('');
   const nativeShareAvailable = useMemo(() => canUseNativeShare(), []);
 
+  const activeUrl =
+    useCurrentUrl && shareInfo.isPreviewDevUrl ? shareInfo.currentUrl : shareInfo.shareUrl;
+
   useEffect(() => {
     let cancelled = false;
-    QRCode.toDataURL(shareInfo.shareUrl, {
+    QRCode.toDataURL(activeUrl, {
       width: 240,
       margin: 1,
       errorCorrectionLevel: 'M',
@@ -50,13 +54,13 @@ const MobileShareContent: React.FC<MobileShareContentProps> = ({ compact = false
     return () => {
       cancelled = true;
     };
-  }, [shareInfo.shareUrl]);
+  }, [activeUrl]);
 
   const handleCopy = async () => {
-    const ok = await copyLinkToClipboard(shareInfo.shareUrl);
+    const ok = await copyLinkToClipboard(activeUrl);
     if (ok) {
       setCopied(true);
-      setShareFeedback('Link compatível com celular copiado para a área de transferência.');
+      setShareFeedback('Link copiado para a área de transferência.');
       setTimeout(() => setCopied(false), 2500);
     } else {
       setShareFeedback('Selecione e copie o link manualmente no campo acima.');
@@ -64,7 +68,7 @@ const MobileShareContent: React.FC<MobileShareContentProps> = ({ compact = false
   };
 
   const handleNativeShare = async () => {
-    const result = await triggerNativeMobileShare(shareInfo.shareUrl);
+    const result = await triggerNativeMobileShare(activeUrl);
     if (result === 'shared') {
       setShareFeedback('Link compartilhado com sucesso.');
     } else if (result === 'unsupported') {
@@ -94,18 +98,29 @@ const MobileShareContent: React.FC<MobileShareContentProps> = ({ compact = false
 
         <div className="flex-1 min-w-0 w-full space-y-3">
           <div>
-            <label
-              htmlFor="mobile-share-url-input"
-              className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1"
-            >
-              Link compatível para celular (Android, iPhone e WhatsApp)
-            </label>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+              <label
+                htmlFor="mobile-share-url-input"
+                className="block text-xs font-semibold text-slate-500 dark:text-slate-400"
+              >
+                Link compatível para celular (Android, iPhone e WhatsApp)
+              </label>
+              {shareInfo.isPreviewDevUrl && (
+                <button
+                  type="button"
+                  onClick={() => setUseCurrentUrl((prev) => !prev)}
+                  className="text-[11px] font-semibold text-[#059669] dark:text-[#10B981] hover:underline cursor-pointer"
+                >
+                  {useCurrentUrl ? 'Usar link compartilhado (ais-pre)' : 'Usar link atual da sessão'}
+                </button>
+              )}
+            </div>
             <div className="flex items-stretch gap-2">
               <input
                 id="mobile-share-url-input"
                 type="url"
                 readOnly
-                value={shareInfo.shareUrl}
+                value={activeUrl}
                 onFocus={(e) => e.currentTarget.select()}
                 className="flex-1 min-w-0 px-3 py-2.5 min-h-11 rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-800 text-xs sm:text-sm font-mono text-[#0F172A] dark:text-slate-100 outline-none select-all"
               />
@@ -121,8 +136,16 @@ const MobileShareContent: React.FC<MobileShareContentProps> = ({ compact = false
           </div>
 
           {shareInfo.isPreviewDevUrl && (
-            <p className="text-[11px] text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-xl px-3 py-2">
-              Link convertido automaticamente para a rota de compartilhamento (<code>ais-pre-*</code>), evitando bloqueio de sessão do editor ao abrir no celular.
+            <p className="text-[11px] text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-xl px-3 py-2 leading-relaxed">
+              {useCurrentUrl ? (
+                <>
+                  Exibindo o link atual do editor (<code>ais-dev-*</code>). Requer estar logado na mesma conta Google do AI Studio.
+                </>
+              ) : (
+                <>
+                  Se o link <code>ais-pre-*</code> exibir erro 404, ative o compartilhamento no botão <strong>Share App / Deploy</strong> no topo do AI Studio para publicar esta rota.
+                </>
+              )}
             </p>
           )}
 
@@ -138,7 +161,7 @@ const MobileShareContent: React.FC<MobileShareContentProps> = ({ compact = false
             )}
 
             <a
-              href={buildWhatsAppShareUrl(shareInfo.shareUrl)}
+              href={buildWhatsAppShareUrl(activeUrl)}
               target="_blank"
               rel="noopener noreferrer"
               className="px-4 min-h-10 rounded-xl bg-[#1f8b4c] hover:bg-[#19743f] text-white text-xs font-bold flex items-center gap-1.5"
@@ -147,7 +170,7 @@ const MobileShareContent: React.FC<MobileShareContentProps> = ({ compact = false
             </a>
 
             <a
-              href={shareInfo.shareUrl}
+              href={activeUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="px-4 min-h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-bold flex items-center gap-1.5"

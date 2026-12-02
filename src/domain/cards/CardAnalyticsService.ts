@@ -180,7 +180,6 @@ export function calculateCardAnalytics(
     } else if (kind === 'FEE') {
       feeCents += amt;
       feeCount += 1;
-      cashCents += amt;
     } else {
       cashCents += amt;
       cashCount += 1;
@@ -291,9 +290,9 @@ export function calculateCardAnalytics(
       };
     });
 
-  const grossFilteredCents = cashCents + installmentCents;
+  const grossFilteredCents = cashCents + installmentCents + feeCents;
   const typeRows: Array<{ kind: CardEntryKind; amountCents: number; count: number }> = [
-    { kind: 'PURCHASE', amountCents: Math.max(0, cashCents - feeCents), count: cashCount },
+    { kind: 'PURCHASE', amountCents: cashCents, count: cashCount },
     { kind: 'INSTALLMENT', amountCents: installmentCents, count: installmentCount },
     { kind: 'FEE', amountCents: feeCents, count: feeCount },
     { kind: 'REVERSAL', amountCents: reversalsCents, count: filteredReversals.length },

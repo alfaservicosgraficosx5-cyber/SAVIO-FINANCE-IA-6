@@ -165,13 +165,22 @@ export function isOriginAllowedForAi(params: {
       }
     })();
 
-    const expectedHosts = [host, forwardedHost, appUrlHost]
+    const baseHosts = [host, forwardedHost, appUrlHost]
       .filter(Boolean)
       .flatMap((h) => String(h).split(','))
       .map((h) => h.trim().toLowerCase())
       .filter(Boolean);
 
-    if (expectedHosts.includes(originHost)) return true;
+    const expectedHosts = new Set<string>(baseHosts);
+    for (const h of baseHosts) {
+      const aisMatch = h.match(/^ais-(?:dev|pre)-([a-z0-9-]+\.[a-z0-9.-]+\.run\.app)$/);
+      if (aisMatch) {
+        expectedHosts.add(`ais-dev-${aisMatch[1]}`);
+        expectedHosts.add(`ais-pre-${aisMatch[1]}`);
+      }
+    }
+
+    if (expectedHosts.has(originHost)) return true;
     if (!isProd && (originHost.startsWith('localhost:') || originHost.startsWith('127.0.0.1:'))) {
       return true;
     }

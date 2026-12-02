@@ -1,8 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, CreditCard as CreditCardIcon, Layers, ReceiptText, Wallet } from 'lucide-react';
 import type { CardInvoice, CreditCard, Transaction } from '../../types';
 import { APP_CATEGORIES } from '../../types';
 import { calculateCardAnalytics } from '../../domain/cards/CardAnalyticsService';
+import type { CardIndicatorSlug } from '../../domain/cards/cardRoutes';
 import type { FinanceFilters } from '../../domain/finance/FinanceConsolidationService';
 import { BankLogo } from '../BankLogo';
 import { FinanceSummaryCard } from './FinanceSummaryCard';
@@ -17,6 +18,9 @@ interface CreditCardAnalyticsProps {
   card: CreditCard;
   transactions: readonly Transaction[];
   cardInvoices?: readonly CardInvoice[];
+  initialFilters?: FinanceFilters;
+  onFiltersChange?: (filters: FinanceFilters) => void;
+  onOpenIndicator?: (indicator: CardIndicatorSlug, currentFilters: FinanceFilters) => void;
   onBack: () => void;
   onPayInvoice: (card: CreditCard) => void;
   onEditTransaction?: (tx: Transaction) => void;
@@ -27,13 +31,27 @@ export const CreditCardAnalytics: React.FC<CreditCardAnalyticsProps> = ({
   card,
   transactions,
   cardInvoices = [],
+  initialFilters,
+  onFiltersChange,
+  onOpenIndicator,
   onBack,
   onPayInvoice,
   onEditTransaction,
   onRegisterPurchase,
 }) => {
   const { hideValues } = usePrivacy();
-  const [filters, setFilters] = useState<FinanceFilters>({});
+  const [filters, setFilters] = useState<FinanceFilters>(() => initialFilters || {});
+
+  useEffect(() => {
+    if (initialFilters) {
+      setFilters(initialFilters);
+    }
+  }, [initialFilters]);
+
+  const handleFiltersChange = (next: FinanceFilters) => {
+    setFilters(next);
+    onFiltersChange?.(next);
+  };
 
   const analytics = useMemo(
     () => calculateCardAnalytics(card, transactions, filters, cardInvoices),
@@ -137,6 +155,9 @@ export const CreditCardAnalytics: React.FC<CreditCardAnalyticsProps> = ({
           subtitle={`Vencimento ${formatDateBR(analytics.dueDate)}`}
           tone={analytics.currentBillAmount > 0 ? 'expense' : 'income'}
           icon={<ReceiptText size={18} strokeWidth={1.75} />}
+          hintText="Detalhar"
+          ariaLabel={`Abrir detalhamento de Fatura atual de ${card.cardName}`}
+          onClick={onOpenIndicator ? () => onOpenIndicator('fatura-atual', filters) : undefined}
         />
         <FinanceSummaryCard
           title="Previsão próxima fatura"
@@ -148,6 +169,9 @@ export const CreditCardAnalytics: React.FC<CreditCardAnalyticsProps> = ({
           }
           tone="amber"
           icon={<CreditCardIcon size={18} strokeWidth={1.75} />}
+          hintText="Ver previsão"
+          ariaLabel={`Abrir previsão da próxima fatura de ${card.cardName}`}
+          onClick={onOpenIndicator ? () => onOpenIndicator('proxima-fatura', filters) : undefined}
         />
         <FinanceSummaryCard
           title="Compras à vista"
@@ -155,6 +179,9 @@ export const CreditCardAnalytics: React.FC<CreditCardAnalyticsProps> = ({
           subtitle="No período filtrado"
           tone="navy"
           icon={<Wallet size={18} strokeWidth={1.75} />}
+          hintText="Listar"
+          ariaLabel={`Abrir detalhamento de Compras à vista de ${card.cardName}`}
+          onClick={onOpenIndicator ? () => onOpenIndicator('compras-a-vista', filters) : undefined}
         />
         <FinanceSummaryCard
           title="Compras parceladas"
@@ -162,6 +189,11 @@ export const CreditCardAnalytics: React.FC<CreditCardAnalyticsProps> = ({
           subtitle={`${analytics.installmentCount} parcela(s)`}
           tone="neutral"
           icon={<Layers size={18} strokeWidth={1.75} />}
+          hintText="Ver planos"
+          ariaLabel={`Abrir detalhamento de Compras parceladas de ${card.cardName}`}
+          onClick={
+            onOpenIndicator ? () => onOpenIndicator('compras-parceladas', filters) : undefined
+          }
         />
       </div>
 
@@ -194,7 +226,7 @@ export const CreditCardAnalytics: React.FC<CreditCardAnalyticsProps> = ({
 
       <PeriodFilter
         filters={filters}
-        onChange={setFilters}
+        onChange={handleFiltersChange}
         categories={availableCategories}
         showAccountFilter={false}
         showCardFilter={false}

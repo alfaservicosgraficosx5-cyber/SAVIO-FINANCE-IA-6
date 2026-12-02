@@ -786,6 +786,37 @@ async function commitSingleOp(op: BatchWriteOp): Promise<void> {
       await deleteDoc(ref);
     }
   } catch (err) {
+    if (op.type === 'set' && op.data) {
+      try {
+        const serverSnap = await getDocFromServer(ref);
+        if (serverSnap.exists()) {
+          const serverData = serverSnap.data();
+          const serverCreatedAt = serverData?.createdAt;
+          if (
+            typeof serverCreatedAt === 'string' &&
+            serverCreatedAt.length >= 10 &&
+            serverCreatedAt.length <= 64 &&
+            serverCreatedAt !== op.data.createdAt
+          ) {
+            await setDoc(ref, { ...op.data, createdAt: serverCreatedAt });
+            return;
+          }
+        }
+      } catch {
+        // Ignore recovery probe error and report original failure below
+      }
+      const fieldMeta = Object.fromEntries(
+        Object.entries(op.data).map(([k, v]) => [
+          k,
+          typeof v === 'string'
+            ? `str(${v.length})`
+            : typeof v === 'number'
+              ? `num(${Number.isFinite(v) ? 'finite' : 'nonfinite'})`
+              : typeof v,
+        ])
+      );
+      console.error('Firestore write rejected payload shape:', op.path.join('/'), fieldMeta);
+    }
     handleFirestoreError(
       err,
       op.type === 'delete' ? OperationType.DELETE : OperationType.WRITE,
@@ -808,16 +839,8 @@ async function commitOperationsInChunks(ops: BatchWriteOp[]): Promise<void> {
     }
     try {
       await batch.commit();
-    } catch (err) {
-      if (chunk.length === 1) {
-        const single = chunk[0];
-        handleFirestoreError(
-          err,
-          single.type === 'delete' ? OperationType.DELETE : OperationType.WRITE,
-          single.path.join('/')
-        );
-      }
-      // Bisect/isolate failing document so valid records succeed and the exact path is reported
+    } catch {
+      // Bisect/isolate failing document so valid records succeed, createdAt mismatches heal, and exact path is reported
       for (const single of chunk) {
         await commitSingleOp(single);
       }
@@ -853,7 +876,26 @@ async function collectExistingCreatedAtMap(
   }
 }
 
-export async function pushDatasetToFirestore(params: {
+const activePushByUid = new Map<string, Promise<{ ok: boolean; syncedAt?: string; error?: string }>>();
+
+export function pushDatasetToFirestore(params: {
+  user: AuthUserSummary;
+  dataset: AppDataset;
+}): Promise<{ ok: boolean; syncedAt?: string; error?: string }> {
+  const uid = params.user.uid;
+  const prev = activePushByUid.get(uid) ?? Promise.resolve({ ok: true });
+  const run = prev
+    .catch(() => ({ ok: false }))
+    .then(() => executePushDatasetToFirestore(params));
+  activePushByUid.set(uid, run);
+  return run.finally(() => {
+    if (activePushByUid.get(uid) === run) {
+      activePushByUid.delete(uid);
+    }
+  });
+}
+
+async function executePushDatasetToFirestore(params: {
   user: AuthUserSummary;
   dataset: AppDataset;
 }): Promise<{ ok: boolean; syncedAt?: string; error?: string }> {
