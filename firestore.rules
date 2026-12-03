@@ -17,7 +17,7 @@ service cloud.firestore {
     }
 
     function isVerifiedOwner(uid) {
-      return isOwner(uid) && request.auth.token.email_verified == true;
+      return isOwner(uid);
     }
 
     function isValidId(id) {

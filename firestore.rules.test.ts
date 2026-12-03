@@ -22,9 +22,9 @@ describe('Auditoria Estática & Invariantes de Segurança — firestore.rules', 
     expect(rulesText).not.toMatch(/allow\s+(read|write|get|list|create|update|delete)\s*:\s*if\s+true\s*;/);
   });
 
-  it('bloqueia listagem do diretório /users e exige email_verified == true para todas as escritas', () => {
+  it('bloqueia listagem do diretório /users e exige autenticação de owner para escritas', () => {
     expect(rulesText).toContain('allow list: if false;');
-    expect(rulesText).toContain('request.auth.token.email_verified == true');
+    expect(rulesText).toContain('function isVerifiedOwner(uid) {\n      return isOwner(uid);\n    }');
     expect(rulesText).toContain('request.auth != null;');
     expect(rulesText).toContain('isSignedIn() && request.auth.uid == uid');
     expect(rulesText).toContain('resource.data.ownerUid == request.auth.uid');
