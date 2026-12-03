@@ -21,6 +21,7 @@ import { usePrivacy } from '../../contexts/PrivacyContext';
 import { formatarNumeroBRL, formatarValor } from '../../utils/formatters';
 import { todayLocal } from '../../utils/dateUtils';
 import { Sheet } from '../Sheet';
+import TableGridSelector from '../TableGridSelector';
 import {
   CheckCircle2,
   Edit3,
@@ -269,6 +270,8 @@ export const SalaryTable: React.FC<SalaryTableProps> = ({
             ))}
           </select>
 
+          <TableGridSelector />
+
           <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 px-2 cursor-pointer select-none">
             <input
               type="checkbox"
@@ -313,10 +316,10 @@ export const SalaryTable: React.FC<SalaryTableProps> = ({
       {/* Desktop Matrix Table (hidden on small mobile) */}
       <div className="hidden md:block sf-card overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-xs border-collapse">
+          <table className="sf-table w-full text-xs">
             <thead>
-              <tr className="bg-[#F8FAFC] dark:bg-slate-800/80 border-b border-[#E2E8F0] dark:border-slate-800 text-[#64748B] dark:text-slate-300">
-                <th className="text-left font-bold py-3 px-4 sticky left-0 bg-[#F8FAFC] dark:bg-slate-800/95 min-w-[190px] z-10 border-r border-[#E2E8F0] dark:border-slate-700">
+              <tr className="bg-[#F8FAFC] dark:bg-slate-800/80 text-[#64748B] dark:text-slate-300">
+                <th className="text-left font-bold py-3 px-4 sticky left-0 bg-[#F8FAFC] dark:bg-slate-800/95 min-w-[190px] z-10">
                   Fonte de renda ({selectedYear})
                 </th>
                 {MONTHS_PT_SHORT.map((mLabel, idx) => (
@@ -329,12 +332,12 @@ export const SalaryTable: React.FC<SalaryTableProps> = ({
                     {mLabel}
                   </th>
                 ))}
-                <th className="text-right font-extrabold py-3 px-4 min-w-[116px] bg-slate-100/70 dark:bg-slate-800 border-l border-[#E2E8F0] dark:border-slate-700">
+                <th className="text-right font-extrabold py-3 px-4 min-w-[116px] bg-slate-100/70 dark:bg-slate-800">
                   Total recebido
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+            <tbody>
               {visibleSources.length === 0 ? (
                 <tr>
                   <td colSpan={14} className="py-10 text-center text-[#64748B]">
@@ -349,7 +352,7 @@ export const SalaryTable: React.FC<SalaryTableProps> = ({
                       key={source.id}
                       className="hover:bg-[#F8FAFC] dark:hover:bg-slate-800/40 transition-colors"
                     >
-                      <td className="py-2.5 px-4 sticky left-0 bg-white dark:bg-slate-900 z-10 border-r border-slate-100 dark:border-slate-800">
+                      <td className="py-2.5 px-4 sticky left-0 bg-white dark:bg-slate-900 z-10">
                         <div className="font-bold text-[#0F172A] dark:text-white truncate max-w-[180px]">
                           {source.name}
                         </div>
@@ -406,7 +409,7 @@ export const SalaryTable: React.FC<SalaryTableProps> = ({
                         );
                       })}
 
-                      <td className="py-2.5 px-4 text-right font-money font-extrabold text-[#0F172A] dark:text-white bg-[#F8FAFC] dark:bg-slate-800/50 border-l border-slate-100 dark:border-slate-800 whitespace-nowrap">
+                      <td className="py-2.5 px-4 text-right font-money font-extrabold text-[#0F172A] dark:text-white bg-[#F8FAFC] dark:bg-slate-800/50 whitespace-nowrap">
                         {formatarValor(rowTotal, hideValues)}
                       </td>
                     </tr>
@@ -416,8 +419,8 @@ export const SalaryTable: React.FC<SalaryTableProps> = ({
             </tbody>
             {visibleSources.length > 0 && (
               <tfoot>
-                <tr className="bg-[#F8FAFC] dark:bg-slate-800/90 border-t-2 border-[#E2E8F0] dark:border-slate-700 font-extrabold text-[#0F172A] dark:text-white">
-                  <td className="py-3 px-4 sticky left-0 bg-[#F8FAFC] dark:bg-slate-800 z-10 border-r border-[#E2E8F0] dark:border-slate-700">
+                <tr className="bg-[#F8FAFC] dark:bg-slate-800/90 font-extrabold text-[#0F172A] dark:text-white">
+                  <td className="py-3 px-4 sticky left-0 bg-[#F8FAFC] dark:bg-slate-800 z-10">
                     Total recebido líquido (sem empréstimos)
                   </td>
                   {MONTHS_PT_SHORT.map((mLabel, mIdx) => {
@@ -431,7 +434,7 @@ export const SalaryTable: React.FC<SalaryTableProps> = ({
                       </td>
                     );
                   })}
-                  <td className="py-3 px-4 text-right font-money text-[#059669] dark:text-[#10B981] border-l border-[#E2E8F0] dark:border-slate-700 whitespace-nowrap">
+                  <td className="py-3 px-4 text-right font-money text-[#059669] dark:text-[#10B981] whitespace-nowrap">
                     {formatarValor(
                       MONTHS_PT_SHORT.reduce(
                         (sum, _l, idx) =>

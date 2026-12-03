@@ -28,6 +28,7 @@ import {
   initialDocuments,
 } from './data/initialData';
 import { calculateAccountBalances } from './utils/financeCalculations';
+import { initTableGrid } from './utils/tableGrid';
 import { isCardBillPaymentTransaction } from './domain/accounts/BalanceCalculator';
 import { consolidateFinance, type FinanceFilters } from './domain/finance/FinanceConsolidationService';
 import {
@@ -505,6 +506,11 @@ export default function App() {
     writeStringSafe(STORAGE_KEYS.density, density);
     document.documentElement.setAttribute('data-density', density);
   }, [density]);
+
+  // Aplica a grade das tabelas salva (preferência do usuário) assim que o app abre
+  useEffect(() => {
+    initTableGrid();
+  }, []);
 
   useEffect(() => {
     writeStringSafe(STORAGE_KEYS.zoom, zoom);

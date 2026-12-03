@@ -471,9 +471,9 @@ export const CpfView: React.FC<CpfViewProps> = ({
             onScroll={(e) => setTableScrollTop(e.currentTarget.scrollTop)}
             className={`overflow-x-auto ${tableRange.isVirtualized ? 'max-h-[68vh] overflow-y-auto' : ''}`}
           >
-            <table className="w-full text-xs text-left">
+            <table className="sf-table w-full text-xs text-left">
               <thead className="sticky top-0 z-10">
-                <tr className="bg-slate-50 dark:bg-slate-800/95 text-slate-400 border-b border-slate-100 dark:border-slate-800">
+                <tr className="bg-slate-50 dark:bg-slate-800/95 text-slate-400">
                   <th className="py-3 px-6 font-semibold">Data</th>
                   <th className="py-3 px-6 font-semibold">Descrição</th>
                   <th className="py-3 px-6 font-semibold">Categoria</th>
@@ -482,7 +482,7 @@ export const CpfView: React.FC<CpfViewProps> = ({
                   <th className="py-3 px-6 font-semibold text-center">Ações</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              <tbody>
                 {tableRange.topPaddingPx > 0 && (
                   <tr aria-hidden="true">
                     <td colSpan={6} style={{ height: tableRange.topPaddingPx, padding: 0 }} />

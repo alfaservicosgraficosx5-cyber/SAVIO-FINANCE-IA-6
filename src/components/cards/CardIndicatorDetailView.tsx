@@ -991,9 +991,9 @@ export const CardIndicatorDetailView: React.FC<CardIndicatorDetailViewProps> = (
                 </div>
 
                 <div className="hidden md:block overflow-x-auto">
-                  <table className="w-full text-xs text-left">
+                  <table className="sf-table w-full text-xs text-left">
                     <thead>
-                      <tr className="bg-[#F8FAFC] dark:bg-white/5 text-[#64748B] dark:text-slate-300 border-b border-[#E2E8F0] dark:border-white/10">
+                      <tr className="bg-[#F8FAFC] dark:bg-white/5 text-[#64748B] dark:text-slate-300">
                         <th className="py-3 px-4 font-semibold">Data</th>
                         <th className="py-3 px-4 font-semibold">Estabelecimento</th>
                         <th className="py-3 px-4 font-semibold">Tipo</th>
@@ -1002,7 +1002,7 @@ export const CardIndicatorDetailView: React.FC<CardIndicatorDetailViewProps> = (
                         <th className="py-3 px-4 font-semibold text-right">Valor</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#F1F5F9] dark:divide-white/10">
+                    <tbody>
                       {currentInvoiceDetail.items.map((item) => (
                         <tr
                           key={item.transaction.id}
@@ -1171,9 +1171,9 @@ export const CardIndicatorDetailView: React.FC<CardIndicatorDetailViewProps> = (
               </div>
 
               <div className="hidden md:block overflow-x-auto">
-                <table className="w-full text-xs text-left">
+                <table className="sf-table w-full text-xs text-left">
                   <thead>
-                    <tr className="bg-[#F8FAFC] dark:bg-white/5 text-[#64748B] dark:text-slate-300 border-b border-[#E2E8F0] dark:border-white/10">
+                    <tr className="bg-[#F8FAFC] dark:bg-white/5 text-[#64748B] dark:text-slate-300">
                       <th className="py-3 px-4 font-semibold">Data prevista</th>
                       <th className="py-3 px-4 font-semibold">Estabelecimento</th>
                       <th className="py-3 px-4 font-semibold">Parcela</th>
@@ -1181,7 +1181,7 @@ export const CardIndicatorDetailView: React.FC<CardIndicatorDetailViewProps> = (
                       <th className="py-3 px-4 font-semibold">Situação</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#F1F5F9] dark:divide-white/10">
+                  <tbody>
                     {nextInvoiceDetail.items.map((item) => (
                       <tr
                         key={item.transaction.id}
@@ -1309,9 +1309,9 @@ export const CardIndicatorDetailView: React.FC<CardIndicatorDetailViewProps> = (
               </div>
 
               <div className="hidden md:block overflow-x-auto">
-                <table className="w-full text-xs text-left">
+                <table className="sf-table w-full text-xs text-left">
                   <thead>
-                    <tr className="bg-[#F8FAFC] dark:bg-white/5 text-[#64748B] dark:text-slate-300 border-b border-[#E2E8F0] dark:border-white/10">
+                    <tr className="bg-[#F8FAFC] dark:bg-white/5 text-[#64748B] dark:text-slate-300">
                       <th className="py-3 px-4 font-semibold">Data</th>
                       <th className="py-3 px-4 font-semibold">Estabelecimento</th>
                       <th className="py-3 px-4 font-semibold">Categoria</th>
@@ -1319,7 +1319,7 @@ export const CardIndicatorDetailView: React.FC<CardIndicatorDetailViewProps> = (
                       <th className="py-3 px-4 font-semibold">Situação</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#F1F5F9] dark:divide-white/10">
+                  <tbody>
                     {cashPurchasesDetail.items.map((item) => (
                       <tr
                         key={item.transaction.id}
@@ -1520,9 +1520,9 @@ export const CardIndicatorDetailView: React.FC<CardIndicatorDetailViewProps> = (
                           })}
                         </div>
                         <div className="hidden md:block overflow-x-auto rounded-xl border border-[#E2E8F0] dark:border-white/10 bg-white dark:bg-[#0B1252]">
-                          <table className="w-full text-[11px] text-left">
+                          <table className="sf-table w-full text-[11px] text-left">
                             <thead>
-                              <tr className="border-b border-[#E2E8F0] dark:border-white/10 text-[#64748B] dark:text-slate-400">
+                              <tr className="text-[#64748B] dark:text-slate-400">
                                 <th className="py-2 px-3 font-semibold">Parcela</th>
                                 <th className="py-2 px-3 font-semibold">Fatura</th>
                                 <th className="py-2 px-3 font-semibold">Vencimento</th>
@@ -1530,7 +1530,7 @@ export const CardIndicatorDetailView: React.FC<CardIndicatorDetailViewProps> = (
                                 <th className="py-2 px-3 font-semibold">Situação</th>
                               </tr>
                             </thead>
-                            <tbody className="divide-y divide-[#F1F5F9] dark:divide-white/10">
+                            <tbody>
                               {plan.schedule.map((entry) => (
                                 <tr
                                   key={`${plan.groupKey}-${entry.installmentNumber}`}

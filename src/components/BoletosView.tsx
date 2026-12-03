@@ -359,9 +359,9 @@ export const BoletosView: React.FC<BoletosViewProps> = ({
 
         {/* Desktop Table */}
         <div className="hidden md:block overflow-x-auto">
-          <table className="w-full text-xs text-left">
+          <table className="sf-table w-full text-xs text-left">
             <thead>
-              <tr className="bg-slate-50 dark:bg-slate-800/60 text-slate-400 border-b border-slate-100 dark:border-slate-800">
+              <tr className="bg-slate-50 dark:bg-slate-800/60 text-slate-400">
                 <th className="py-3 px-6 font-semibold">Beneficiário / Descrição</th>
                 <th className="py-3 px-6 font-semibold">Vínculo</th>
                 <th className="py-3 px-6 font-semibold">Vencimento & Contador</th>
@@ -369,7 +369,7 @@ export const BoletosView: React.FC<BoletosViewProps> = ({
                 <th className="py-3 px-6 font-semibold text-center">Ações</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+            <tbody>
               {items.map((b) => {
                 const countdown = calculateCountdown(b.vencimento, b.status === 'PAID');
                 return (

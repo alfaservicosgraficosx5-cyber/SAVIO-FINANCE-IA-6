@@ -167,9 +167,9 @@ export const TransactionList: React.FC<TransactionListProps> = ({
 
           {/* Desktop Table */}
           <div className="hidden md:block overflow-x-auto">
-            <table className="w-full text-xs text-left">
+            <table className="sf-table w-full text-xs text-left">
               <thead>
-                <tr className="bg-[#F8FAFC] dark:bg-white/5 text-[#64748B] dark:text-slate-300 border-b border-[#E2E8F0] dark:border-white/10">
+                <tr className="bg-[#F8FAFC] dark:bg-white/5 text-[#64748B] dark:text-slate-300">
                   <th className="py-3 px-5 font-semibold">Data</th>
                   <th className="py-3 px-5 font-semibold">Descrição</th>
                   <th className="py-3 px-5 font-semibold">Categoria</th>
@@ -177,7 +177,7 @@ export const TransactionList: React.FC<TransactionListProps> = ({
                   <th className="py-3 px-5 font-semibold text-right">Valor</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#F1F5F9] dark:divide-white/10">
+              <tbody>
                 {visible.map((t) => {
                   const val = fromCents(getTransactionAmountCents(t));
                   const isBillPay = isCardBillPaymentTransaction(t);

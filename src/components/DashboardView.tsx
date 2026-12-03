@@ -1157,9 +1157,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
 
             <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-xs text-left">
+              <table className="sf-table w-full text-xs text-left">
                 <thead>
-                  <tr className="text-[#64748B] dark:text-slate-300 border-b border-[#F1F5F9] dark:border-white/10">
+                  <tr className="text-[#64748B] dark:text-slate-300">
                     <th className="pb-3 font-semibold">Data</th>
                     <th className="pb-3 font-semibold">Descrição</th>
                     <th className="pb-3 font-semibold">Categoria</th>
@@ -1168,7 +1168,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     <th className="pb-3 font-semibold text-right">Valor</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#F1F5F9] dark:divide-white/10">
+                <tbody>
                   {sortedRecent.map((t) => (
                     <tr
                       key={t.id}

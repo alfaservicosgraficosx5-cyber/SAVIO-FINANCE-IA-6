@@ -820,9 +820,9 @@ export const CardSpreadsheetViews: React.FC<CardSpreadsheetViewsProps> = ({
           {/* Desktop / Tablet Spreadsheet Table */}
           <div className="hidden sm:block sf-card overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
+              <table className="sf-table w-full text-left text-xs">
                 <thead>
-                  <tr className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 text-[#64748B] dark:text-slate-300">
+                  <tr className="bg-slate-50 dark:bg-slate-800/80 text-[#64748B] dark:text-slate-300">
                     <th className="py-2.5 px-3 font-bold">Compra</th>
                     <th className="py-2.5 px-3 font-bold">Lançamento</th>
                     <th className="py-2.5 px-3 font-bold">Fech. / Venc.</th>
@@ -834,7 +834,7 @@ export const CardSpreadsheetViews: React.FC<CardSpreadsheetViewsProps> = ({
                     <th className="py-2.5 px-3 font-bold text-right">Ações</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                <tbody>
                   {tableRows.map((row) => (
                     <tr
                       key={row.transaction.id}

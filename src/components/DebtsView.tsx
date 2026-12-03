@@ -234,9 +234,9 @@ export const DebtsView: React.FC<DebtsViewProps> = ({
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-xs text-left">
+            <table className="sf-table w-full text-xs text-left">
               <thead>
-                <tr className="bg-[#F8FAFC] dark:bg-slate-800/60 text-[#64748B] border-b border-slate-100 dark:border-slate-800">
+                <tr className="bg-[#F8FAFC] dark:bg-slate-800/60 text-[#64748B]">
                   <th className="py-3 px-6 font-semibold">Credor / Descrição</th>
                   <th className="py-3 px-6 font-semibold">Vínculo</th>
                   <th className="py-3 px-6 font-semibold text-right">Valor Original</th>
@@ -246,7 +246,7 @@ export const DebtsView: React.FC<DebtsViewProps> = ({
                   <th className="py-3 px-6 font-semibold text-center">Ações</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              <tbody>
                 {debts.map((d) => (
                   <tr key={d.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
                     <td className="py-4 px-6">

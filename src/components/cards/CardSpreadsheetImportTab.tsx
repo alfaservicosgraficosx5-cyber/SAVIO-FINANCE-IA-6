@@ -1151,8 +1151,8 @@ export const CardSpreadsheetImportTab: React.FC<CardSpreadsheetImportTabProps> =
                       </span>
                     </div>
                     <div className="overflow-x-auto">
-                      <table className="w-full text-[11px] text-left">
-                        <thead className="text-slate-500 border-b border-slate-200 dark:border-slate-700">
+                      <table className="sf-table w-full text-[11px] text-left">
+                        <thead className="text-slate-500">
                           <tr>
                             <th className="py-1 pr-2">Compra</th>
                             <th className="py-1 px-2">Parcela</th>
@@ -1163,7 +1163,7 @@ export const CardSpreadsheetImportTab: React.FC<CardSpreadsheetImportTabProps> =
                             <th className="py-1 pl-2">Término est.</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-200/70 dark:divide-slate-700/70">
+                        <tbody>
                           {invoiceAuditReport.installmentSummary.items.map((inst, idx) => (
                             <tr key={`${inst.description}-${idx}`}>
                               <td className="py-1.5 pr-2 font-semibold text-[#0F172A] dark:text-white">

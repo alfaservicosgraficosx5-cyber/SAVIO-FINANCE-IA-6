@@ -634,7 +634,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             </div>
 
             <div className="hidden md:block overflow-x-auto max-h-72 overflow-y-auto border border-slate-100 dark:border-slate-800 rounded-xl">
-              <table className="w-full text-xs text-left">
+              <table className="sf-table w-full text-xs text-left">
                 <thead className="sticky top-0 bg-[#F8FAFC] dark:bg-slate-800 text-[#64748B] dark:text-slate-300">
                   <tr>
                     <th className="py-2.5 px-3 font-semibold">Data</th>
@@ -644,7 +644,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                     <th className="py-2.5 px-3 font-semibold text-right">Saldo Acumulado</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                <tbody>
                   {cashFlowProjection.events.map((ev) => (
                     <tr key={ev.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                       <td className="py-2.5 px-3 text-[#64748B] dark:text-slate-400 whitespace-nowrap">

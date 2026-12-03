@@ -500,16 +500,16 @@ export const InvestmentDashboard: React.FC<InvestmentDashboardProps> = ({
             </div>
 
             <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-xs text-left">
+              <table className="sf-table w-full text-xs text-left">
                 <thead>
-                  <tr className="bg-[#F8FAFC] dark:bg-slate-800/60 text-[#64748B] dark:text-slate-400 border-b border-slate-100 dark:border-slate-800">
+                  <tr className="bg-[#F8FAFC] dark:bg-slate-800/60 text-[#64748B] dark:text-slate-400">
                     <th className="py-3 px-4 font-semibold">Prazo do Resgate</th>
                     <th className="py-3 px-4 font-semibold">Alíquota IR (CDB / Tesouro)</th>
                     <th className="py-3 px-4 font-semibold">LCI / LCA / Poupança</th>
                     <th className="py-3 px-4 font-semibold">IOF</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                <tbody>
                   <tr>
                     <td className="py-3 px-4 font-semibold text-[#0F172A] dark:text-white">Até 180 dias</td>
                     <td className="py-3 px-4 font-money">22,5%</td>

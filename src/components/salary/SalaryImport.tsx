@@ -279,8 +279,8 @@ export default function SalaryImport({
 
           {/* Sources + Sample Monthly Review Table */}
           <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800 max-h-[380px]">
-            <table className="w-full text-xs border-collapse">
-              <thead className="sticky top-0 bg-slate-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 z-10">
+            <table className="sf-table w-full text-xs">
+              <thead className="sticky top-0 bg-slate-50 dark:bg-slate-800 z-10">
                 <tr>
                   <th className="p-2.5 text-left font-bold">Incluir</th>
                   <th className="p-2.5 text-left font-bold">Fonte / Instituição</th>
@@ -288,7 +288,7 @@ export default function SalaryImport({
                   <th className="p-2.5 text-left font-bold">Meses encontrados (clique no valor para corrigir)</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              <tbody>
                 {preview.sources.map((src) => {
                   const included = !excludedSourceIds.has(src.id);
                   const srcRecords = preview.records.filter((r) => r.sourceId === src.id);

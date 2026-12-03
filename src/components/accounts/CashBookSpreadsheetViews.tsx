@@ -266,9 +266,9 @@ export const CashBookSpreadsheetViews: React.FC<CashBookSpreadsheetViewsProps> =
 
               {/* Desktop spreadsheet table (>= md) */}
               <div className="hidden md:block overflow-x-auto">
-                <table className="w-full text-xs text-left">
+                <table className="sf-table w-full text-xs text-left">
                   <thead>
-                    <tr className="bg-slate-50 dark:bg-slate-800/70 text-[#64748B] dark:text-slate-300 border-b border-slate-100 dark:border-slate-800">
+                    <tr className="bg-slate-50 dark:bg-slate-800/70 text-[#64748B] dark:text-slate-300">
                       <th className="py-3 px-4 font-semibold">Data</th>
                       <th className="py-3 px-4 font-semibold">Descrição</th>
                       <th className="py-3 px-4 font-semibold">Categoria</th>
@@ -281,7 +281,7 @@ export const CashBookSpreadsheetViews: React.FC<CashBookSpreadsheetViewsProps> =
                       <th className="py-3 px-4 font-semibold text-center">Ações</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  <tbody>
                     {monthlySheet.rows.map((r) => {
                       const acc = accountById.get(r.accountId);
                       const hasLock = Boolean(
@@ -530,9 +530,9 @@ export const CashBookSpreadsheetViews: React.FC<CashBookSpreadsheetViewsProps> =
         </div>
 
         <div className="hidden md:block overflow-x-auto">
-          <table className="w-full text-xs text-left">
+          <table className="sf-table w-full text-xs text-left">
             <thead>
-              <tr className="bg-slate-50 dark:bg-slate-800/70 text-[#64748B] dark:text-slate-300 border-b border-slate-100 dark:border-slate-800">
+              <tr className="bg-slate-50 dark:bg-slate-800/70 text-[#64748B] dark:text-slate-300">
                 <th className="py-3 px-4 font-semibold">Mês</th>
                 <th className="py-3 px-4 font-semibold text-right">Entradas</th>
                 <th className="py-3 px-4 font-semibold text-right">Saídas</th>
@@ -542,7 +542,7 @@ export const CashBookSpreadsheetViews: React.FC<CashBookSpreadsheetViewsProps> =
                 <th className="py-3 px-4 font-semibold text-right">Var. M/M</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+            <tbody>
               {annualSummary.months.map((m) => {
                 const netTransf = m.transfersInCents - m.transfersOutCents;
                 return (

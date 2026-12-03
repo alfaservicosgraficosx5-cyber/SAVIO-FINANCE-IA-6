@@ -1961,7 +1961,7 @@ export const ExtractionsHubView: React.FC<ExtractionsHubViewProps> = ({
 
               {lastParsePreview.tabularPreview.sampleRows.length > 0 && (
                 <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-xl">
-                  <table className="w-full text-[11px] text-left">
+                  <table className="sf-table w-full text-[11px] text-left">
                     <thead className="bg-slate-50 dark:bg-slate-800">
                       <tr>
                         {lastParsePreview.tabularPreview.headers.map((h, i) => (
@@ -1971,7 +1971,7 @@ export const ExtractionsHubView: React.FC<ExtractionsHubViewProps> = ({
                         ))}
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    <tbody>
                       {lastParsePreview.tabularPreview.sampleRows.slice(0, 4).map((r, ri) => (
                         <tr key={ri}>
                           {r.map((cell, ci) => (

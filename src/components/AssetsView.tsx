@@ -145,9 +145,9 @@ export const AssetsView: React.FC<AssetsViewProps> = ({ assets, onAddAsset, onDe
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-xs text-left">
+            <table className="sf-table w-full text-xs text-left">
               <thead>
-                <tr className="bg-[#F8FAFC] dark:bg-slate-800/60 text-[#64748B] border-b border-slate-100 dark:border-slate-800">
+                <tr className="bg-[#F8FAFC] dark:bg-slate-800/60 text-[#64748B]">
                   <th className="py-3 px-6 font-semibold">Descrição / Ativo</th>
                   <th className="py-3 px-6 font-semibold">Tipo</th>
                   <th className="py-3 px-6 font-semibold">Instituição</th>
@@ -156,7 +156,7 @@ export const AssetsView: React.FC<AssetsViewProps> = ({ assets, onAddAsset, onDe
                   <th className="py-3 px-6 font-semibold text-center">Ações</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              <tbody>
                 {assets.map((a) => (
                   <tr key={a.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
                     <td className="py-4 px-6 font-semibold text-[#0F172A] dark:text-white">{a.description}</td>

@@ -354,16 +354,16 @@ export const InvestmentComparison: React.FC<InvestmentComparisonProps> = ({
             </div>
 
             <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-xs text-left">
+              <table className="sf-table w-full text-xs text-left">
                 <thead>
-                  <tr className="bg-[#F8FAFC] dark:bg-slate-800/60 text-[#64748B] dark:text-slate-400 border-b border-slate-100 dark:border-slate-800">
+                  <tr className="bg-[#F8FAFC] dark:bg-slate-800/60 text-[#64748B] dark:text-slate-400">
                     <th className="py-3 px-4 font-semibold">Referência</th>
                     <th className="py-3 px-4 font-semibold text-right">Saldo Bruto</th>
                     <th className="py-3 px-4 font-semibold text-right">Rendimento Bruto</th>
                     <th className="py-3 px-4 font-semibold text-right">Ganho vs CDI 100%</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-money">
+                <tbody className="font-money">
                   {benchmarkRows.map((row) => (
                     <tr key={row.label} className="hover:bg-[#F8FAFC] dark:hover:bg-slate-800/40">
                       <td className="py-3.5 px-4 font-sans font-bold text-[#0F172A] dark:text-white">{row.label}</td>

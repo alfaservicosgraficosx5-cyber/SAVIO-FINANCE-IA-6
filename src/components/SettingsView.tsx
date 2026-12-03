@@ -50,6 +50,7 @@ import {
 import { Sheet } from './Sheet';
 import { PWAInstallButton } from './PWAInstallButton';
 import { MobileShareCard } from './MobileSharePanel';
+import TableGridSelector from './TableGridSelector';
 import type { AuthUserSummary } from '../services/authService';
 import type { CloudBackupSnapshotMeta } from '../services/cloudBackupService';
 import type { SyncStatus } from '../services/cloudSyncService';
@@ -586,6 +587,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <option value="standard">Padrão</option>
               <option value="enlarged">Ampliado</option>
             </select>
+          </div>
+
+          <div>
+            <span className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2">
+              Grade das tabelas
+            </span>
+            <TableGridSelector variant="full" />
           </div>
 
           <div>
