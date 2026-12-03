@@ -725,7 +725,11 @@ export const SalaryView: React.FC<SalaryViewProps> = ({
           availableYears={availableYears}
           onOpenImport={() => setShowImportPanel(true)}
           onOpenNewRecord={() => openQuickRecordModal()}
-          onGoToArea={(target) => setAreaTab(target)}
+          onGoToArea={(target, opts) => {
+            if (opts?.month) setSelectedMonth(opts.month);
+            setAreaTab(target);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
         />
       )}
 

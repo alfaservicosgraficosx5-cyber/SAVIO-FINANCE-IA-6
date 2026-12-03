@@ -1,5 +1,9 @@
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as XLSX from 'xlsx';
+import { SalaryDashboard } from '../../components/salary/SalaryDashboard';
+import { SalaryKpiCard } from '../../components/salary/SalaryKpiCard';
 import {
   buildMonthlyEvolutionSeries,
   calculateMonthlyVariation,
@@ -320,5 +324,73 @@ describe('Módulo Salários e Evolução da Renda', () => {
       'merge'
     );
     expect(merged.next.salaries?.records).toHaveLength(1);
+  });
+
+  it('renderiza cartões KPI como atalhos acessíveis apenas quando possuem dados', () => {
+    const clickableHtml = renderToStaticMarkup(
+      React.createElement(SalaryKpiCard, {
+        ariaLabel: 'Abrir histórico mensal de Jul',
+        onClick: () => {},
+        children: React.createElement('span', null, 'Maior renda'),
+      })
+    );
+    expect(clickableHtml).toContain('role="button"');
+    expect(clickableHtml).toContain('tabindex="0"');
+    expect(clickableHtml).toContain('sf-card-interactive');
+    expect(clickableHtml).toContain('aria-label="Abrir histórico mensal de Jul"');
+    expect(clickableHtml).toContain('cursor-pointer');
+
+    const staticHtml = renderToStaticMarkup(
+      React.createElement(SalaryKpiCard, {
+        className: 'p-4',
+        children: React.createElement('span', null, '—'),
+      })
+    );
+    expect(staticHtml).toContain('sf-card p-4');
+    expect(staticHtml).not.toContain('role="button"');
+    expect(staticHtml).not.toContain('cursor-pointer');
+
+    const sources: SalarySource[] = [
+      { id: 's1', name: 'Câmara', category: 'salary', active: true, createdAt: '' },
+    ];
+    // Fonte cadastrada, porém sem nenhum mês recebido e sem ano anterior -> 4 cartões secundários estáticos
+    const htmlNoReceived = renderToStaticMarkup(
+      React.createElement(SalaryDashboard, {
+        sources,
+        records: [],
+        selectedYear: 2026,
+        selectedMonth: 3,
+        availableYears: [2026],
+        onOpenImport: () => {},
+        onOpenNewRecord: () => {},
+        onGoToArea: () => {},
+      })
+    );
+    expect(htmlNoReceived).toContain('aria-label="Abrir histórico mensal de 03/2026"');
+    expect(htmlNoReceived).toContain('aria-label="Abrir evolução anual"');
+    expect(htmlNoReceived).toContain('aria-label="Abrir cadastro de salários"');
+    expect(htmlNoReceived).toContain('aria-label="Abrir outras fontes de renda para empréstimos"');
+    expect(htmlNoReceived).not.toContain('Abrir histórico mensal de Jul');
+
+    // Com dados em 2025 e Jul/2026 -> todos os 12 cartões são atalhos clicáveis
+    const records: SalaryRecord[] = [
+      { id: 'r25', sourceId: 's1', year: 2025, month: 7, amount: 3500, status: 'received', origin: 'manual', createdAt: '', updatedAt: '' },
+      { id: 'r26', sourceId: 's1', year: 2026, month: 7, amount: 4000, status: 'received', origin: 'manual', createdAt: '', updatedAt: '' },
+    ];
+    const htmlWithReceived = renderToStaticMarkup(
+      React.createElement(SalaryDashboard, {
+        sources,
+        records,
+        selectedYear: 2026,
+        selectedMonth: 3,
+        availableYears: [2025, 2026],
+        onOpenImport: () => {},
+        onOpenNewRecord: () => {},
+        onGoToArea: () => {},
+      })
+    );
+    expect(htmlWithReceived).toContain('aria-label="Abrir histórico mensal de Jul"');
+    // 8 SalaryKpiCard + 4 caixas da composição da renda = 12 elementos com role="button"
+    expect(htmlWithReceived.match(/role="button"/g)?.length).toBe(12);
   });
 });
