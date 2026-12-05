@@ -103,6 +103,7 @@ describe('Auditoria Estática & Invariantes de Segurança — firestore.rules', 
       serializeAssetDoc,
       serializeDocumentMetaDoc,
       serializeBudgetDoc,
+      serializeSettingsDoc,
     } = await import('./src/services/cloudSyncService');
 
     const extractList = (fnName: string, method: 'hasAll' | 'hasOnly'): string[] => {
@@ -333,5 +334,115 @@ describe('Auditoria Estática & Invariantes de Segurança — firestore.rules', 
         nowIso
       )
     );
+
+    const { PREDEFINED_VISUAL_THEMES } = await import('./src/utils/visualTheme');
+    const settingsDoc = serializeSettingsDoc(
+      'uid-test-1',
+      {
+        theme: 'dark',
+        density: 'standard',
+        zoom: '100%',
+        visualCustomization: {
+          activeThemeId: 'custom-exec',
+          mode: 'dark',
+          colors: { ...PREDEFINED_VISUAL_THEMES[5].colors },
+          components: { ...PREDEFINED_VISUAL_THEMES[5].components },
+          customThemes: [
+            {
+              ...PREDEFINED_VISUAL_THEMES[1],
+              id: 'custom-exec',
+              name: 'Executivo Custom',
+              isBuiltIn: false,
+              updatedAt: nowIso,
+            },
+          ],
+          updatedAt: nowIso,
+        },
+      },
+      nowIso
+    );
+    assertMatchesRules('isValidSettingsDoc', settingsDoc);
+    expect(rulesText).toContain('isValidVisualCustomization');
+    expect(settingsDoc).toHaveProperty('visualCustomization');
+
+    // Regression: exact 29-field imported card installment transaction payload (tr-imp-045c9208-3fd1-4e0d-87c7-844d9056db6c)
+    const importedCardInstallment = serializeTransactionDoc(
+      'e4RkYVtM8QXTe9v9neVGTgu0bDk2',
+      {
+        id: 'tr-imp-045c9208-3fd1-4e0d-87c7-844d9056db6c',
+        entityId: 'CNPJ',
+        accountId: 'card-12345678901234567890123456789012345',
+        creditCardId: 'card-12345678901234567890123456789012345',
+        date: '2026-11-15',
+        description: 'LOJA TESTE 1/3',
+        originalDescription: 'LOJA TESTE 1/3',
+        category: 'Vestuário',
+        account: 'RecargaPay · Visa Black',
+        amountCents: 15000 as never,
+        amount: 150,
+        direction: 'EXPENSE',
+        status: 'CONFIRMED',
+        origin: 'IMPORT',
+        installmentCurrent: 1,
+        installmentTotal: 3,
+        operationType: 'CARTAO',
+        importBatchId: 'imp-1234567890',
+        idempotencyKey: 'key-1234567890123',
+        purchaseDate: '2026-11-10',
+        postingDate: '2026-11-15',
+        billingCycleYm: '2026-11',
+        billingClosingDate: '2026-11-24',
+        billingDueDate: '2026-12-01',
+        cardEntryKind: 'INSTALLMENT',
+        import_hash: 'b'.repeat(64),
+      },
+      nowIso
+    );
+    assertMatchesRules('isValidTransaction', importedCardInstallment);
+    expect(Object.keys(importedCardInstallment)).toHaveLength(29);
+    expect(importedCardInstallment).toHaveProperty('import_hash', 'b'.repeat(64));
+
+    // Regression: exact 27-field imported card PURCHASE transaction payload (tr-imp-00889b52-e874-42d4-b9f8-fa5432cdbd80)
+    const importedCardPurchase = serializeTransactionDoc(
+      'e4RkYVtM8QXTe9v9neVGTgu0bDk2',
+      {
+        id: 'tr-imp-00889b52-e874-42d4-b9f8-fa5432cdbd80',
+        entityId: 'CNPJ',
+        accountId: 'card-12345678901234567890123456789012345',
+        creditCardId: 'card-12345678901234567890123456789012345',
+        date: '2026-11-18',
+        description: 'COMPRA CARTAO IMPORTAD',
+        originalDescription: 'COMPRA CARTAO IMPORTAD',
+        category: 'Serviços Digitai',
+        account: 'RecargaPay · Visa Black',
+        amountCents: 8990 as never,
+        amount: 89.9,
+        direction: 'EXPENSE',
+        status: 'CONFIRMED',
+        origin: 'IMPORT',
+        operationType: 'CARTAO',
+        importBatchId: 'imp-1234567890',
+        idempotencyKey: 'key-1234567890123',
+        purchaseDate: '2026-11-18',
+        postingDate: '2026-11-19',
+        billingCycleYm: '2026-11',
+        billingClosingDate: '2026-11-24',
+        billingDueDate: '2026-12-01',
+        cardEntryKind: 'PURCHASE',
+        import_hash: 'c'.repeat(64),
+      },
+      nowIso
+    );
+    assertMatchesRules('isValidTransaction', importedCardPurchase);
+    expect(Object.keys(importedCardPurchase)).toHaveLength(27);
+    expect(importedCardPurchase).toHaveProperty('cardEntryKind', 'PURCHASE');
+
+    // Guard order: !('createdAt' in resource.data) must precede resource.data.createdAt comparison
+    expect(rulesText).toMatch(
+      /!\('createdAt' in resource\.data\)\s*\|\|\s*!\(resource\.data\.createdAt is string\)\s*\|\|\s*resource\.data\.createdAt\.size\(\) < 10\s*\|\|\s*request\.resource\.data\.createdAt == resource\.data\.createdAt/
+    );
+
+    const draftRulesText = readRootFile('DRAFT_firestore.rules');
+    expect(draftRulesText).toBe(rulesText);
   });
 });

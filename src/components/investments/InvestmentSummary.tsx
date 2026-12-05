@@ -41,23 +41,23 @@ export const InvestmentSummary: React.FC<InvestmentSummaryProps> = ({
   const isDark = theme === 'dark';
 
   const compositionData = [
-    { name: 'Capital inicial', value: Math.max(0, summary.initialAmount), color: isDark ? '#38bdf8' : '#061E3E' },
-    { name: 'Aportes', value: Math.max(0, summary.totalContributions), color: '#3b82f6' },
-    { name: 'Rendimento líquido', value: Math.max(0, summary.netProfit), color: '#059669' },
+    { name: 'Capital inicial', value: Math.max(0, summary.initialAmount), color: isDark ? 'var(--color-info, #60A5FA)' : 'var(--sf-primary, #061E3E)' },
+    { name: 'Aportes', value: Math.max(0, summary.totalContributions), color: 'var(--color-purple, #A78BFA)' },
+    { name: 'Rendimento líquido', value: Math.max(0, summary.netProfit), color: 'var(--color-success, #10B981)' },
     ...(summary.tax.totalTax > 0
-      ? [{ name: 'Impostos estimados', value: summary.tax.totalTax, color: '#F5B719' }]
+      ? [{ name: 'Impostos estimados', value: summary.tax.totalTax, color: 'var(--color-warning, #FBBF24)' }]
       : []),
   ].filter((item) => item.value > 0);
 
   return (
     <div className="space-y-4 sm:space-y-6">
       {/* Separation notice */}
-      <div className="rounded-xl border border-[#E2E8F0] dark:border-white/10 bg-[#F8FAFC] dark:bg-[#11185A]/80 px-3.5 py-2.5 sm:px-4 sm:py-3 text-[11px] sm:text-xs text-slate-600 dark:text-slate-300 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2">
+      <div className="rounded-xl border border-[var(--border-default)] bg-[var(--background-elevated)] px-3.5 py-2.5 sm:px-4 sm:py-3 text-[11px] sm:text-xs text-[var(--text-secondary)] flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2">
         <span>
           <strong>Separação patrimonial:</strong> Simulações não alteram patrimônio real (
           <span className="font-money font-semibold">{formatarValor(realAssetsTotal, hideValues)}</span>).
         </span>
-        <span className="text-[11px] font-semibold text-[#64748B] dark:text-slate-400 shrink-0">
+        <span className="text-[11px] font-semibold text-[var(--text-muted)] shrink-0">
           {isProjection ? 'Projeção' : 'Base BCB'} · {productLabel} ({formatPercentBR(cdiPercentage, 1)} CDI)
         </span>
       </div>
@@ -150,15 +150,15 @@ export const InvestmentSummary: React.FC<InvestmentSummaryProps> = ({
                   </Pie>
                   <Tooltip
                     contentStyle={{
-                      backgroundColor: isDark ? '#11185A' : '#ffffff',
-                      borderColor: isDark ? 'rgba(255,255,255,0.16)' : '#cbd5e1',
+                      backgroundColor: 'var(--background-elevated, #17245F)',
+                      borderColor: 'var(--border-highlight, #46558F)',
                       borderRadius: '0.75rem',
-                      color: isDark ? '#f8fafc' : '#172536',
+                      color: 'var(--text-primary, #FFFFFF)',
                       fontSize: '12px',
                     }}
                     formatter={(val: unknown) => formatarValor(Number(val) || 0, hideValues)}
                   />
-                  <Legend wrapperStyle={{ fontSize: '11px' }} />
+                  <Legend wrapperStyle={{ fontSize: '11px', color: 'var(--text-secondary)' }} />
                 </PieChart>
               </ResponsiveContainer>
             </div>

@@ -27,7 +27,15 @@ import { createInvestmentRouter } from './server/routes/investmentRoutes.ts';
 
 dotenv.config();
 
-const GEMINI_MODEL = (process.env.GEMINI_MODEL || 'gemini-4-hydrogen').trim();
+function resolveSafeGeminiModel(rawModel: string | undefined): string {
+  const trimmed = (rawModel || '').trim();
+  if (/^(models\/)?gemini-[a-z0-9._-]+$/i.test(trimmed)) {
+    return trimmed;
+  }
+  return 'gemini-4-hydrogen';
+}
+
+const GEMINI_MODEL = resolveSafeGeminiModel(process.env.GEMINI_MODEL);
 const AI_RATE_LIMIT_PER_MIN = Math.max(5, Number(process.env.AI_RATE_LIMIT_PER_MIN) || 25);
 const AI_REQUEST_TIMEOUT_MS = 25000;
 const AI_OCR_TIMEOUT_MS = 55000;
@@ -146,8 +154,10 @@ async function startServer() {
 
   app.use(express.json({ limit: '24mb' }));
 
+  let viteReady = process.env.NODE_ENV === 'production';
+
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, aiConfigured: Boolean(ai), model: GEMINI_MODEL });
+    res.json({ ok: true, aiConfigured: Boolean(ai), model: GEMINI_MODEL, viteReady });
   });
 
   // Banco Central SGS 12 CDI history API with cache & validation
@@ -660,6 +670,7 @@ REGRAS ESTRITAS:
   const distDir = path.resolve(import.meta.dirname, 'dist');
 
   if (process.env.NODE_ENV === 'production' && fs.existsSync(distDir)) {
+    viteReady = true;
     app.use(
       express.static(distDir, {
         setHeaders: (res, filePath) => {
@@ -682,23 +693,48 @@ REGRAS ESTRITAS:
       res.sendFile(path.join(distDir, 'index.html'));
     });
   } else {
-    const { createServer: createViteServer } = await import('vite');
-    const vite = await createViteServer({
-      root: import.meta.dirname,
-      server: {
-        middlewareMode: true,
-        hmr: false,
-        ws: false,
-      },
-      appType: 'spa',
+    const viteInitPromise = (async () => {
+      const { createServer: createViteServer } = await import('vite');
+      const vite = await createViteServer({
+        root: import.meta.dirname,
+        server: {
+          middlewareMode: true,
+          hmr: false,
+          ws: false,
+        },
+        appType: 'spa',
+      });
+      viteReady = true;
+      return vite;
+    })();
+
+    viteInitPromise.catch((err) => {
+      console.error('Failed to initialize Vite dev middleware:', err);
     });
-    app.use(vite.middlewares);
+
+    app.use((req, res, next) => {
+      if (req.path.startsWith('/api/')) {
+        return next();
+      }
+      viteInitPromise
+        .then((vite) => {
+          vite.middlewares(req, res, next);
+        })
+        .catch(next);
+    });
   }
 
   const PORT = Number(process.env.PORT) || 3000;
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Sávio Finanças server running on port ${PORT} (model: ${GEMINI_MODEL})`);
+  await new Promise<void>((resolve, reject) => {
+    const server = app.listen(PORT, '0.0.0.0', () => {
+      console.log(`Sávio Finanças server running on port ${PORT} (model: ${GEMINI_MODEL})`);
+      resolve();
+    });
+    server.on('error', reject);
   });
 }
 
-startServer();
+startServer().catch((err) => {
+  console.error('Fatal error starting Sávio Finanças server:', err);
+  process.exit(1);
+});

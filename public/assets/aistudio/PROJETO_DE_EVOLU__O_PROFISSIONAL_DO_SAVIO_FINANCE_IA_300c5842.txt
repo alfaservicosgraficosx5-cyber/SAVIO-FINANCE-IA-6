@@ -1,0 +1,264 @@
+# PROJETO DE EVOLUÇÃO PROFISSIONAL DO SAVIO FINANCE IA
+## AUDITORIA CONTÁBIL + EXPERIÊNCIA COMERCIAL + MARKETING + MOBILE FIRST
+
+### OBJETIVO
+
+Evoluir o SAVIO FINANCE IA para um sistema financeiro profissional, intuitivo, responsivo e confiável.
+
+A implementação deverá considerar quatro perspectivas:
+
+1. Contabilidade e gestão financeira.
+2. Experiência do usuário e facilidade de utilização.
+3. Identidade visual e apresentação comercial.
+4. Engenharia de software e experiência mobile.
+
+Não reconstruir o projeto do zero.
+
+Utilizar o repositório existente como fonte principal e preservar os módulos, dados, regras financeiras e integrações já implementados.
+
+## FASE 1 — AUDITORIA DO REPOSITÓRIO
+
+Analisar:
+- src/App.tsx
+- src/components/
+- src/domain/
+- src/services/
+- src/contexts/
+- src/hooks/
+- src/data/
+- src/types/
+- src/index.css
+- package.json
+- capacitor.config.ts
+- Configurações Android e PWA.
+
+Identificar:
+- Componentes duplicados.
+- Telas excessivamente extensas.
+- Navegação redundante.
+- Regras financeiras repetidas.
+- Problemas de responsividade.
+- Componentes que não estão sendo utilizados.
+- Consultas desnecessárias.
+- Problemas de acessibilidade.
+- Riscos de sincronização e persistência.
+
+Não remover componentes sem verificar suas dependências.
+
+## FASE 2 — REORGANIZAÇÃO DA EXPERIÊNCIA
+
+Criar uma navegação mais intuitiva.
+
+Agrupar as funções em:
+
+1. Início.
+2. Contas.
+3. Cartões.
+4. Patrimônio.
+5. Mais.
+
+Dentro de Mais, organizar:
+- Salários e rendas.
+- Boletos e compromissos.
+- Dívidas.
+- Planejamento financeiro.
+- Leitor e scanner.
+- Importações.
+- Relatórios.
+- Inteligência artificial.
+- Configurações.
+
+Manter todas as funcionalidades existentes acessíveis.
+
+Não criar módulos duplicados.
+
+## FASE 3 — MOBILE FIRST
+
+Revisar todos os componentes para utilização em smartphones.
+
+Implementar:
+
+- Cartões compactos.
+- Textos curtos.
+- Ícones intuitivos.
+- Seções minimizáveis.
+- Navegação inferior.
+- Menus simplificados.
+- Botões adequados ao toque.
+- Formulários objetivos.
+- Tabelas adaptadas para cartões.
+- Gráficos expansíveis.
+- Filtros recolhíveis.
+- Melhor aproveitamento da largura.
+- Suporte a safe areas do Android.
+- Ajuste para orientação da tela.
+
+Utilizar como referências:
+- 360 px.
+- 375 px.
+- 390 px.
+- 430 px.
+- Tablet.
+- Desktop.
+
+Não reduzir excessivamente o tamanho da fonte.
+
+Priorizar legibilidade e ergonomia.
+
+## FASE 4 — PAINEL FINANCEIRO GERENCIAL
+
+Reorganizar a tela inicial para apresentar:
+
+- Saldo consolidado.
+- Receitas.
+- Despesas.
+- Resultado mensal.
+- Contas a pagar.
+- Faturas próximas.
+- Dívidas.
+- Patrimônio.
+- Investimentos.
+- Evolução financeira.
+
+Mostrar inicialmente os indicadores essenciais.
+
+Permitir expandir gráficos e detalhes.
+
+Manter os cálculos centralizados nos serviços de domínio existentes.
+
+## FASE 5 — MÓDULO DE CARTÕES
+
+Aprimorar o painel de cartões.
+
+Criar indicadores interativos:
+
+- Fatura atual.
+- Próxima fatura.
+- Compras à vista.
+- Compras parceladas.
+
+Cada indicador deverá abrir uma listagem detalhada.
+
+Implementar:
+- Controle de limite.
+- Parcelas futuras.
+- Projeção de faturas.
+- Categorias.
+- Juros e encargos.
+- Histórico de faturas.
+- Conciliação com documentos.
+- Detecção de duplicidades.
+
+Preservar CardAnalyticsService, CardLedgerService, CardInvoiceAuditorService e CardIndicatorDetailsService, reutilizando suas responsabilidades.
+
+## FASE 6 — LEITURA INTELIGENTE DE DOCUMENTOS
+
+Simplificar o fluxo:
+
+ENVIAR → IDENTIFICAR → EXTRAIR → CONFERIR → IMPORTAR.
+
+Permitir digitalização por câmera e envio de arquivos.
+
+Reconhecer:
+- Extratos bancários.
+- Faturas de cartões.
+- Extratos de investimentos.
+- Carteiras digitais.
+
+Criar modelos de extração opcionais, com modo automático como padrão.
+
+Preservar os conectores e mecanismos de auditoria já existentes.
+
+## FASE 7 — VISUAL E MARKETING
+
+Manter a identidade do Sávio Finanças.
+
+Aprimorar:
+- Hierarquia visual.
+- Consistência de cores.
+- Tipografia.
+- Ícones.
+- Espaçamentos.
+- Cartões de indicadores.
+- Tela de login.
+- Tela inicial.
+- Relatórios.
+
+Apresentar o sistema como uma ferramenta de gestão financeira completa.
+
+Não utilizar elementos visuais excessivos.
+
+Não sacrificar a clareza em favor de efeitos decorativos.
+
+## FASE 8 — PERSPECTIVA CONTÁBIL
+
+Auditar:
+
+- Receitas e despesas.
+- Transferências entre contas.
+- Pagamentos de cartões.
+- Estornos.
+- Aplicações e resgates.
+- Parcelas.
+- Juros e tarifas.
+- Patrimônio.
+- Saldos.
+- Conciliação.
+
+Garantir que uma mesma movimentação não seja contabilizada duas vezes.
+
+Distinguir valores realizados, pendentes e projetados.
+
+Não alterar históricos financeiros sem autorização e rastreabilidade.
+
+## FASE 9 — SEGURANÇA E ENGENHARIA
+
+Preservar:
+- Firebase.
+- Autenticação.
+- Isolamento de dados por usuário.
+- Backup.
+- Recuperação.
+- Persistência local.
+- Sincronização.
+- Capacitor.
+- PWA.
+
+Verificar regras de segurança do Firestore.
+
+Revisar tratamento de erros, operações concorrentes e integridade de dados.
+
+Não expor informações financeiras em logs.
+
+## FASE 10 — TESTES E ENTREGA
+
+Executar:
+
+- Testes unitários.
+- Testes de integração.
+- Testes financeiros.
+- Testes de responsividade.
+- Testes de navegação.
+- Testes de persistência.
+- Testes de sincronização.
+- Build.
+- Lint.
+
+Testar as funcionalidades em dispositivos móveis reais ou emuladores.
+
+Ao final, entregar:
+1. Relatório de auditoria.
+2. Problemas encontrados.
+3. Arquivos modificados.
+4. Funcionalidades melhoradas.
+5. Testes executados.
+6. Resultado do build.
+7. Limitações ainda existentes.
+
+Não afirmar que um recurso está funcionando sem executar seu teste.
+
+### DIRETRIZ FINAL
+
+O SAVIO FINANCE IA deverá funcionar como um sistema financeiro integrado, com precisão contábil, experiência simples, identidade visual profissional e utilização confortável no celular.
+
+Priorizar a evolução do código existente, sem reconstrução desnecessária, sem duplicação de módulos e sem perda de dados.

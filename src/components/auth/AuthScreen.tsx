@@ -114,16 +114,16 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   };
 
   return (
-    <div className="min-h-dvh bg-[#F8FAFC] dark:bg-[#050B42] text-[#0F172A] dark:text-slate-100 flex items-center justify-center p-4 sm:p-6">
-      <div className="w-full max-w-md sf-card rounded-2xl p-6 sm:p-8 space-y-6">
+    <div className="min-h-dvh bg-[var(--sf-background)] text-[var(--sf-text)] flex items-center justify-center p-4 sm:p-6">
+      <div className="w-full max-w-md sf-card p-6 sm:p-8 space-y-6">
         <div className="space-y-1">
           <div className="flex items-center justify-between pb-2">
             <SavioFinancasLogo size={44} subtitle />
-            <span className="text-[11px] font-bold text-[#059669] dark:text-[#10B981] flex items-center gap-1">
-              <ShieldCheck size={14} /> Conta Protegida
+            <span className="text-[11px] font-bold text-[var(--sf-positive)] flex items-center gap-1">
+              <ShieldCheck size={14} className="text-[var(--sf-icon)]" /> Conta Protegida
             </span>
           </div>
-          <p className="text-xs sm:text-sm text-[#64748B] dark:text-slate-400">
+          <p className="text-xs sm:text-sm text-[var(--sf-muted)]">
             {mode === 'login' &&
               'Entre para acessar seus dados financeiros com sincronização em nuvem e funcionamento offline.'}
             {mode === 'signup' &&
@@ -187,7 +187,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           type="button"
           disabled={busy}
           onClick={handleGoogleLogin}
-          className="w-full min-h-12 px-4 rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-[#F8FAFC] dark:hover:bg-slate-700 text-sm font-bold text-[#0F172A] dark:text-white flex items-center justify-center gap-2.5 transition-colors cursor-pointer disabled:opacity-60"
+          className="w-full sf-btn-secondary px-4 text-sm flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-60"
         >
           <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
             <path
@@ -211,11 +211,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         </button>
 
         <div className="relative flex items-center justify-center">
-          <span className="h-px bg-slate-200 dark:bg-slate-800 w-full" />
-          <span className="px-3 text-[11px] font-semibold text-slate-400 bg-white dark:bg-[#11185A] uppercase tracking-wider shrink-0">
+          <span className="h-px bg-[var(--sf-border)] w-full" />
+          <span className="px-3 text-[11px] font-semibold text-[var(--sf-muted)] bg-[var(--sf-card-bg)] uppercase tracking-wider shrink-0">
             ou com e-mail
           </span>
-          <span className="h-px bg-slate-200 dark:bg-slate-800 w-full" />
+          <span className="h-px bg-[var(--sf-border)] w-full" />
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-3.5">
@@ -329,7 +329,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           <button
             type="submit"
             disabled={busy}
-            className="w-full min-h-12 bg-[#061E3E] hover:bg-[#0F172A] dark:bg-[#059669] dark:hover:bg-emerald-700 text-white rounded-xl text-sm font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
+            className="w-full sf-btn-primary text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
           >
             {busy ? (
               <>

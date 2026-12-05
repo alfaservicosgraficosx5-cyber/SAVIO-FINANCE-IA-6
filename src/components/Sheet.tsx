@@ -44,15 +44,15 @@ export const Sheet: React.FC<SheetProps> = ({
 
   const headerClasses =
     headerVariant === 'navy'
-      ? 'bg-[#061E3E] text-white'
+      ? 'bg-[var(--sf-primary)] dark:bg-[var(--background-header)] text-[var(--sf-primary-text)] border-b border-transparent dark:border-[var(--border-default)]'
       : headerVariant === 'danger'
-      ? 'bg-red-700 text-white'
-      : 'bg-white dark:bg-slate-900 text-[#0F172A] dark:text-white border-b border-slate-100 dark:border-slate-800';
+      ? 'bg-[var(--color-danger)] text-white'
+      : 'bg-[var(--background-modal)] text-[var(--text-primary)] border-b border-[var(--border-default)]';
 
   const closeBtnClasses =
     headerVariant === 'plain'
-      ? 'text-slate-400 hover:text-slate-700 dark:hover:text-white'
-      : 'text-slate-200 hover:text-white';
+      ? 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+      : 'opacity-80 hover:opacity-100';
 
   return (
     <div className="fixed inset-0 z-50 flex items-end md:items-center justify-center">
@@ -60,14 +60,14 @@ export const Sheet: React.FC<SheetProps> = ({
         type="button"
         aria-label="Fechar janela"
         onClick={onClose}
-        className="absolute inset-0 bg-slate-950/60 backdrop-blur-xs"
+        className="absolute inset-0 bg-slate-950/70 backdrop-blur-xs"
       />
 
       <section
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={`relative z-10 w-full ${maxWidthClass} bg-white dark:bg-slate-900 rounded-t-3xl md:rounded-2xl max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl border border-slate-200 dark:border-slate-800 animate-fadeIn`}
+        className={`relative z-10 w-full ${maxWidthClass} bg-[var(--background-modal)] text-[var(--text-primary)] rounded-t-3xl md:rounded-[var(--sf-grouped-radius)] max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl border border-[var(--border-highlight)] animate-fadeIn`}
       >
         <header className={`px-5 py-4 flex items-center justify-between gap-3 shrink-0 ${headerClasses}`}>
           <div className="min-w-0">
@@ -91,7 +91,7 @@ export const Sheet: React.FC<SheetProps> = ({
         </div>
 
         {footer && (
-          <footer className="px-5 py-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/90 shrink-0 pb-[calc(16px+env(safe-area-inset-bottom))]">
+          <footer className="px-5 py-4 border-t border-[var(--border-default)] bg-[var(--background-elevated)] shrink-0 pb-[calc(16px+env(safe-area-inset-bottom))]">
             {footer}
           </footer>
         )}

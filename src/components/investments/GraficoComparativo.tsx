@@ -90,12 +90,12 @@ export default function GraficoComparativo({
 
   const isExpanded = collapsible ? hookExpanded : true;
 
-  const isDark = theme === 'dark';
-  const gridStroke = isDark ? '#334155' : '#e2e8f0';
-  const tickColor = isDark ? '#94a3b8' : '#64748b';
-  const tooltipBg = isDark ? '#11185A' : '#ffffff';
-  const tooltipBorder = isDark ? 'rgba(255,255,255,0.16)' : '#cbd5e1';
-  const tooltipText = isDark ? '#f8fafc' : '#172536';
+  const gridStroke = 'var(--border-default, #303D78)';
+  const tickColor = 'var(--text-secondary, #B8C4E3)';
+  const tooltipBg = 'var(--background-elevated, #17245F)';
+  const tooltipBorder = 'var(--border-highlight, #46558F)';
+  const tooltipText = 'var(--text-primary, #FFFFFF)';
+  void theme;
 
   const chartSeries = useMemo(
     () => buildComparativeChartSeries(data, mode),
@@ -158,15 +158,15 @@ export default function GraficoComparativo({
           <div
             role="group"
             aria-label="Modo de exibição do gráfico"
-            className="inline-flex rounded-xl bg-[#F8FAFC] dark:bg-slate-800 p-1 border border-[#E2E8F0] dark:border-slate-700 text-[11px] sm:text-xs font-semibold shrink-0"
+            className="inline-flex rounded-xl bg-[var(--background-input)] p-1 border border-[var(--border-default)] text-[11px] sm:text-xs font-semibold shrink-0"
           >
             <button
               type="button"
               onClick={() => setMode('currency')}
               className={`px-2.5 sm:px-3 min-h-8 rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
                 mode === 'currency'
-                  ? 'bg-white dark:bg-[#11185A] text-[#0F172A] dark:text-white border border-[#E2E8F0] dark:border-white/15'
-                  : 'text-[#64748B] dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                  ? 'bg-[var(--background-selected)] text-[var(--text-primary)] border border-[var(--border-highlight)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               Valor (R$)
@@ -176,8 +176,8 @@ export default function GraficoComparativo({
               onClick={() => setMode('percent')}
               className={`px-2.5 sm:px-3 min-h-8 rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
                 mode === 'percent'
-                  ? 'bg-white dark:bg-[#11185A] text-[#0F172A] dark:text-white border border-[#E2E8F0] dark:border-white/15'
-                  : 'text-[#64748B] dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                  ? 'bg-[var(--background-selected)] text-[var(--text-primary)] border border-[var(--border-highlight)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               Rentabilidade (%)
@@ -230,14 +230,14 @@ export default function GraficoComparativo({
                       String(name || ''),
                     ]}
                   />
-                  <Legend wrapperStyle={{ fontSize: '11px' }} />
+                  <Legend wrapperStyle={{ fontSize: '11px', color: 'var(--text-secondary)' }} />
 
                   {showInvested && !isPercentMode && (
                     <Line
                       type="monotone"
                       dataKey="invested"
                       name="Total aportado"
-                      stroke={isDark ? '#94a3b8' : '#64748b'}
+                      stroke="var(--text-muted, #8492B9)"
                       strokeWidth={2}
                       strokeDasharray="4 4"
                       dot={false}
@@ -248,7 +248,7 @@ export default function GraficoComparativo({
                     type="monotone"
                     dataKey="cdi"
                     name="CDI 100%"
-                    stroke="#2563eb"
+                    stroke="var(--color-info, #60A5FA)"
                     strokeWidth={2}
                     dot={false}
                     activeDot={{ r: 4 }}
@@ -258,7 +258,7 @@ export default function GraficoComparativo({
                     type="monotone"
                     dataKey="cdb"
                     name={cdbLabel}
-                    stroke="#059669"
+                    stroke="var(--color-success, #10B981)"
                     strokeWidth={3}
                     dot={false}
                     activeDot={{ r: 5 }}

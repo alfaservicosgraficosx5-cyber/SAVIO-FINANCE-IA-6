@@ -196,11 +196,11 @@ export const InvestmentHistory: React.FC<InvestmentHistoryProps> = ({
           <div className="h-[220px] sm:h-[280px] w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={compareChartData} margin={{ top: 8, right: 8, left: 0, bottom: 4 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke={isDark ? '#334155' : '#e2e8f0'} />
-                <XAxis dataKey="name" tick={{ fill: isDark ? '#94a3b8' : '#64748b', fontSize: 10 }} />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border-default, #303D78)" />
+                <XAxis dataKey="name" tick={{ fill: 'var(--text-secondary, #B8C4E3)', fontSize: 10 }} />
                 <YAxis
                   width={68}
-                  tick={{ fill: isDark ? '#94a3b8' : '#64748b', fontSize: 10 }}
+                  tick={{ fill: 'var(--text-secondary, #B8C4E3)', fontSize: 10 }}
                   tickFormatter={(v: number) =>
                     hideValues
                       ? 'R$ •••'
@@ -209,10 +209,10 @@ export const InvestmentHistory: React.FC<InvestmentHistoryProps> = ({
                 />
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: isDark ? '#11185A' : '#ffffff',
-                    borderColor: isDark ? 'rgba(255,255,255,0.16)' : '#cbd5e1',
+                    backgroundColor: 'var(--background-elevated, #17245F)',
+                    borderColor: 'var(--border-highlight, #46558F)',
                     borderRadius: '0.75rem',
-                    color: isDark ? '#f8fafc' : '#172536',
+                    color: 'var(--text-primary, #FFFFFF)',
                     fontSize: '12px',
                   }}
                   formatter={(v: unknown, name: unknown) => [
@@ -220,10 +220,10 @@ export const InvestmentHistory: React.FC<InvestmentHistoryProps> = ({
                     String(name || ''),
                   ]}
                 />
-                <Legend wrapperStyle={{ fontSize: '11px' }} />
-                <Bar dataKey="invested" name="Total investido" stackId="a" fill={isDark ? '#38bdf8' : '#061E3E'} />
-                <Bar dataKey="netProfit" name="Rendimento líquido" stackId="a" fill="#059669" />
-                <Bar dataKey="tax" name="Imposto estimado" stackId="a" fill="#F5B719" />
+                <Legend wrapperStyle={{ fontSize: '11px', color: 'var(--text-secondary)' }} />
+                <Bar dataKey="invested" name="Total investido" stackId="a" fill={isDark ? 'var(--color-info, #60A5FA)' : 'var(--sf-primary, #061E3E)'} />
+                <Bar dataKey="netProfit" name="Rendimento líquido" stackId="a" fill="var(--color-success, #10B981)" />
+                <Bar dataKey="tax" name="Imposto estimado" stackId="a" fill="var(--color-warning, #FBBF24)" />
               </BarChart>
             </ResponsiveContainer>
           </div>

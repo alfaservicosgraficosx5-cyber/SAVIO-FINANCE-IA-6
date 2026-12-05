@@ -30,6 +30,7 @@ import {
   SlidersHorizontal,
   FileSpreadsheet,
   Menu,
+  Palette,
 } from 'lucide-react';
 import type { SyncStatus } from '../services/cloudSyncService';
 import { usePrivacy } from '../contexts/PrivacyContext';
@@ -55,6 +56,7 @@ interface HeaderProps {
   hideValues?: boolean;
   onToggleHideValues?: () => void;
   onOpenMobileMenu?: () => void;
+  onOpenDesignCustomizer?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -77,6 +79,7 @@ export const Header: React.FC<HeaderProps> = ({
   hideValues: propHideValues,
   onToggleHideValues: propToggleHideValues,
   onOpenMobileMenu,
+  onOpenDesignCustomizer,
 }) => {
   const [notifOpen, setNotifOpen] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
@@ -164,19 +167,19 @@ export const Header: React.FC<HeaderProps> = ({
   const renderSyncIcon = () => (
     <>
       {syncStatus === 'SYNCING' && (
-        <RefreshCw size={16} strokeWidth={1.75} className="text-sky-600 dark:text-sky-400 animate-spin" />
+        <RefreshCw size={16} strokeWidth={1.75} className="text-[var(--sf-icon)] animate-spin" />
       )}
       {syncStatus === 'SYNCED' && (
-        <Cloud size={16} strokeWidth={1.75} className="text-[#059669] dark:text-[#10B981]" />
+        <Cloud size={16} strokeWidth={1.75} className="text-[var(--sf-positive)]" />
       )}
       {(syncStatus === 'PENDING_OFFLINE' || syncStatus === 'IDLE') && (
-        <CloudOff size={16} strokeWidth={1.75} className="text-amber-600 dark:text-amber-400" />
+        <CloudOff size={16} strokeWidth={1.75} className="text-[var(--sf-accent)]" />
       )}
       {(syncStatus === 'CONFLICT' || syncStatus === 'UNVERIFIED_EMAIL' || syncStatus === 'ERROR') && (
-        <AlertTriangle size={16} strokeWidth={1.75} className="text-[#DC3545] dark:text-red-400" />
+        <AlertTriangle size={16} strokeWidth={1.75} className="text-[var(--sf-negative)]" />
       )}
       {pendingSyncCount > 0 && (
-        <span className="text-[11px] font-bold text-amber-700 dark:text-amber-300">
+        <span className="text-[11px] font-bold text-[var(--sf-accent)]">
           {pendingSyncCount}
         </span>
       )}
@@ -193,7 +196,7 @@ export const Header: React.FC<HeaderProps> = ({
       {/* Sticky Top App Bar: Single compact 52px bar on mobile; full toolbar on tablet/desktop */}
       <header
         ref={filterRef}
-        className="sticky top-0 z-30 bg-white/95 dark:bg-[#0B1252]/95 backdrop-blur-md border-b border-[#E2E8F0] dark:border-white/10 shadow-[0_1px_3px_rgba(15,23,42,0.04)] px-3 sm:px-4 lg:px-6 xl:px-8 select-none"
+        className="sticky top-0 z-30 bg-[var(--sf-header-bg)] backdrop-blur-md border-b border-[var(--sf-border)] shadow-[0_1px_3px_rgba(15,23,42,0.04)] px-3 sm:px-4 lg:px-6 xl:px-8 select-none"
       >
         <div className="min-h-[52px] md:min-h-14 py-1.5 flex items-center justify-between gap-1.5 sm:gap-2">
           {/* Left: Mobile Menu / Sidebar Toggle (md+) + Logo + Single-line Title */}
@@ -203,7 +206,7 @@ export const Header: React.FC<HeaderProps> = ({
                 type="button"
                 onClick={onOpenMobileMenu}
                 aria-label="Abrir menu de módulos"
-                className="md:hidden min-w-10 min-h-10 grid place-items-center rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 text-[#0F172A] dark:text-white transition-colors cursor-pointer shrink-0 -ml-1"
+                className="md:hidden min-w-10 min-h-10 grid place-items-center rounded-xl hover:bg-[var(--sf-surface-muted)] text-[var(--sf-text)] transition-colors cursor-pointer shrink-0 -ml-1"
               >
                 <Menu size={19} strokeWidth={1.85} />
               </button>
@@ -214,7 +217,7 @@ export const Header: React.FC<HeaderProps> = ({
               onClick={toggleSidebar}
               aria-label={sidebarOpen ? 'Minimizar menu lateral' : 'Expandir menu lateral'}
               title={sidebarOpen ? 'Minimizar menu lateral' : 'Expandir menu lateral'}
-              className="hidden md:grid min-w-9 min-h-9 place-items-center rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 text-[#0F172A] dark:text-white transition-colors cursor-pointer shrink-0"
+              className="hidden md:grid min-w-9 min-h-9 place-items-center rounded-xl hover:bg-[var(--sf-surface-muted)] text-[var(--sf-text)] transition-colors cursor-pointer shrink-0"
             >
               {sidebarOpen ? (
                 <PanelLeftClose size={18} strokeWidth={1.75} />
@@ -229,15 +232,15 @@ export const Header: React.FC<HeaderProps> = ({
 
             <div className="min-w-0 flex-1">
               {currentTab === 'dashboard' ? (
-                <span className="font-display text-[13px] sm:text-base font-bold text-[#0F172A] dark:text-white tracking-tight block truncate">
+                <span className="font-display text-[13px] sm:text-base font-bold text-[var(--sf-text)] tracking-tight block truncate">
                   Sávio Finanças
                 </span>
               ) : (
                 <>
-                  <span className="hidden md:block font-sans text-[10px] uppercase tracking-wider text-[#64748B] dark:text-[#F5B719] font-semibold truncate">
+                  <span className="hidden md:block font-sans text-[10px] uppercase tracking-wider text-[var(--sf-muted)] dark:text-[var(--sf-accent)] font-semibold truncate">
                     Sávio Finanças
                   </span>
-                  <h2 className="font-display text-[13px] sm:text-base font-bold text-[#0F172A] dark:text-white truncate">
+                  <h2 className="font-display text-[13px] sm:text-base font-bold text-[var(--sf-text)] truncate">
                     {tabTitles[currentTab] || 'Visão geral'}
                   </h2>
                 </>
@@ -252,13 +255,13 @@ export const Header: React.FC<HeaderProps> = ({
               aria-label="Período de referência"
               value={period}
               onChange={(e) => setPeriod(e.target.value)}
-              className="md:hidden sf-compact-select h-9 pl-2 pr-1 rounded-full border border-[#E2E8F0] dark:border-white/15 bg-[#F8FAFC] dark:bg-[#11185A] text-[11px] font-semibold text-[#0F172A] dark:text-white outline-none focus:border-[#059669] cursor-pointer max-w-[82px] truncate"
+              className="md:hidden sf-compact-select h-9 pl-2 pr-1 rounded-full border border-[var(--sf-border)] bg-[var(--sf-surface-muted)] text-[11px] font-semibold text-[var(--sf-text)] outline-none focus:border-[var(--sf-icon)] cursor-pointer max-w-[82px] truncate"
             >
               {periodOptions.map((opt) => (
                 <option
                   key={opt.value}
                   value={opt.value}
-                  className="bg-white text-[#0F172A] dark:bg-[#11185A] dark:text-white"
+                  className="bg-[var(--sf-card-bg)] text-[var(--sf-text)]"
                 >
                   {opt.label}
                 </option>
@@ -270,25 +273,25 @@ export const Header: React.FC<HeaderProps> = ({
               onClick={onOpenNewTransaction}
               aria-label="Novo lançamento"
               title="Novo lançamento"
-              className="md:hidden min-w-10 min-h-10 grid place-items-center rounded-full bg-[#061E3E] dark:bg-[#059669] text-white transition-colors cursor-pointer shrink-0"
+              className="md:hidden min-w-10 min-h-10 grid place-items-center rounded-full bg-[var(--sf-button-bg)] text-[var(--sf-button-text)] transition-colors cursor-pointer shrink-0"
             >
               <Plus size={17} strokeWidth={2.2} />
             </button>
 
             {/* Tablet & Desktop toolbar items */}
             <div className="hidden md:flex items-center gap-1 lg:gap-1.5">
-              <div className="flex items-center gap-1 bg-[#F8FAFC] dark:bg-[#11185A] border border-[#E2E8F0] dark:border-white/15 rounded-full p-0.5 lg:p-1">
+              <div className="flex items-center gap-1 bg-[var(--sf-surface-muted)] border border-[var(--sf-border)] rounded-full p-0.5 lg:p-1">
                 <select
                   aria-label="Período de referência"
                   value={period}
                   onChange={(e) => setPeriod(e.target.value)}
-                  className="sf-compact-select bg-transparent pl-2.5 lg:pl-3 pr-1.5 lg:pr-2 py-1 rounded-full text-xs lg:text-sm font-semibold text-[#0F172A] dark:text-white outline-none cursor-pointer h-8 max-w-[120px] lg:max-w-none"
+                  className="sf-compact-select bg-transparent pl-2.5 lg:pl-3 pr-1.5 lg:pr-2 py-1 rounded-full text-xs lg:text-sm font-semibold text-[var(--sf-text)] outline-none cursor-pointer h-8 max-w-[120px] lg:max-w-none"
                 >
                   {periodOptions.map((opt) => (
                     <option
                       key={opt.value}
                       value={opt.value}
-                      className="bg-white text-[#0F172A] dark:bg-[#11185A] dark:text-white"
+                      className="bg-[var(--sf-card-bg)] text-[var(--sf-text)]"
                     >
                       {opt.label}
                     </option>
@@ -306,8 +309,8 @@ export const Header: React.FC<HeaderProps> = ({
                   title="Filtros avançados, ações e contas"
                   className={`w-8 h-8 rounded-full grid place-items-center transition-colors cursor-pointer shrink-0 ${
                     filterOpen
-                      ? 'bg-[#059669] text-white'
-                      : 'hover:bg-slate-200/70 dark:hover:bg-white/10 text-[#0F172A] dark:text-white'
+                      ? 'bg-[var(--sf-button-bg)] text-[var(--sf-button-text)]'
+                      : 'hover:bg-[var(--sf-card-bg)] text-[var(--sf-text)]'
                   }`}
                 >
                   <Filter size={15} strokeWidth={1.75} />
@@ -323,7 +326,7 @@ export const Header: React.FC<HeaderProps> = ({
                 onClick={() => onNavigate('settings')}
                 title="Ver status de sincronização e backup"
                 aria-label="Status da sincronização com a nuvem"
-                className="min-w-9 min-h-9 px-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-white/10 flex items-center gap-1 text-xs font-medium cursor-pointer"
+                className="min-w-9 min-h-9 px-1.5 rounded-full hover:bg-[var(--sf-surface-muted)] flex items-center gap-1 text-xs font-medium cursor-pointer"
               >
                 {renderSyncIcon()}
               </button>
@@ -331,7 +334,7 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 type="button"
                 onClick={onOpenNewTransaction}
-                className="flex items-center gap-1.5 bg-[#061E3E] hover:bg-[#0F172A] dark:bg-[#059669] dark:hover:bg-emerald-600 text-white px-2.5 lg:px-3.5 min-h-9 rounded-full text-xs lg:text-sm font-semibold transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+                className="flex items-center gap-1.5 bg-[var(--sf-button-bg)] hover:bg-[var(--sf-button-hover)] text-[var(--sf-button-text)] px-2.5 lg:px-3.5 min-h-9 rounded-[var(--sf-btn-radius)] text-xs lg:text-sm font-semibold transition-colors cursor-pointer shrink-0 whitespace-nowrap"
               >
                 <Plus size={15} strokeWidth={2} />
                 <span className="hidden xl:inline">Novo lançamento</span>
@@ -344,7 +347,7 @@ export const Header: React.FC<HeaderProps> = ({
                   onClick={onOpenShare}
                   aria-label="Compartilhar ou abrir no celular"
                   title="Compartilhar link e QR Code para celular"
-                  className="hidden md:grid min-w-9 min-h-9 place-items-center rounded-full hover:bg-slate-100 dark:hover:bg-white/10 text-[#0F172A] dark:text-white transition-colors cursor-pointer"
+                  className="hidden md:grid min-w-9 min-h-9 place-items-center rounded-full hover:bg-[var(--sf-surface-muted)] text-[var(--sf-text)] transition-colors cursor-pointer"
                 >
                   <Share2 size={17} strokeWidth={1.75} />
                 </button>
@@ -356,7 +359,7 @@ export const Header: React.FC<HeaderProps> = ({
                   onClick={onOpenCloudSheet}
                   aria-label="Planilha Google na Nuvem & Backup Drive"
                   title="Planilha Google na Nuvem & Backup Drive"
-                  className="hidden md:grid min-w-9 min-h-9 place-items-center rounded-full hover:bg-emerald-50 dark:hover:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 transition-colors cursor-pointer"
+                  className="hidden md:grid min-w-9 min-h-9 place-items-center rounded-full hover:bg-[var(--sf-surface-muted)] text-[var(--sf-icon)] transition-colors cursor-pointer"
                 >
                   <FileSpreadsheet size={17} strokeWidth={1.75} />
                 </button>
@@ -372,21 +375,33 @@ export const Header: React.FC<HeaderProps> = ({
               className={`min-w-10 min-h-10 sm:min-w-9 sm:min-h-9 grid place-items-center rounded-full transition-colors cursor-pointer shrink-0 ${
                 hideValues
                   ? 'bg-amber-50 dark:bg-amber-500/20 text-amber-600 dark:text-amber-300 border border-amber-200 dark:border-amber-400/30'
-                  : 'hover:bg-slate-100 dark:hover:bg-white/10 text-[#0F172A] dark:text-white'
+                  : 'hover:bg-[var(--sf-surface-muted)] text-[var(--sf-text)]'
               }`}
             >
               {hideValues ? <EyeOff size={17} strokeWidth={1.75} /> : <Eye size={17} strokeWidth={1.75} />}
             </button>
+
+            {onOpenDesignCustomizer && (
+              <button
+                type="button"
+                onClick={onOpenDesignCustomizer}
+                aria-label="Personalização do Design"
+                title="Personalização do Design"
+                className="hidden md:grid min-w-9 min-h-9 place-items-center rounded-full hover:bg-[var(--sf-surface-muted)] text-[var(--sf-icon)] transition-colors cursor-pointer shrink-0"
+              >
+                <Palette size={17} strokeWidth={1.85} />
+              </button>
+            )}
 
             <button
               type="button"
               onClick={onToggleTheme}
               aria-label={theme === 'dark' ? 'Ativar tema claro' : 'Ativar tema escuro'}
               title={theme === 'dark' ? 'Tema claro' : 'Tema escuro'}
-              className="hidden md:grid min-w-9 min-h-9 place-items-center rounded-full hover:bg-slate-100 dark:hover:bg-white/10 text-[#0F172A] dark:text-white transition-colors cursor-pointer shrink-0"
+              className="hidden md:grid min-w-9 min-h-9 place-items-center rounded-full hover:bg-[var(--sf-surface-muted)] text-[var(--sf-text)] transition-colors cursor-pointer shrink-0"
             >
               {theme === 'dark' ? (
-                <Sun size={17} strokeWidth={1.75} className="text-[#F5B719]" />
+                <Sun size={17} strokeWidth={1.75} className="text-[var(--sf-accent)]" />
               ) : (
                 <Moon size={17} strokeWidth={1.75} />
               )}
@@ -401,32 +416,32 @@ export const Header: React.FC<HeaderProps> = ({
                 }}
                 aria-label="Notificações de vencimentos"
                 aria-expanded={notifOpen}
-                className="min-w-9 min-h-10 sm:min-w-9 sm:min-h-9 grid place-items-center rounded-full hover:bg-slate-100 dark:hover:bg-white/10 text-[#0F172A] dark:text-white transition-colors cursor-pointer relative shrink-0"
+                className="min-w-9 min-h-10 sm:min-w-9 sm:min-h-9 grid place-items-center rounded-full hover:bg-[var(--sf-surface-muted)] text-[var(--sf-text)] transition-colors cursor-pointer relative shrink-0"
               >
                 <Bell size={17} strokeWidth={1.75} />
                 {alertBoletos.length > 0 && (
-                  <span className="absolute top-2 right-1.5 w-2 h-2 rounded-full bg-[#DC3545] ring-2 ring-white dark:ring-[#0B1252]" />
+                  <span className="absolute top-2 right-1.5 w-2 h-2 rounded-full bg-[var(--sf-negative)] ring-2 ring-[var(--sf-card-bg)]" />
                 )}
               </button>
 
               {notifOpen && (
-                <div className="fixed sm:absolute left-3 right-3 sm:left-auto sm:right-0 top-14 sm:top-auto sm:mt-2 sm:w-80 bg-white dark:bg-[#11185A] border border-[#E2E8F0] dark:border-white/15 rounded-2xl shadow-[0_12px_32px_rgba(15,23,42,0.18)] p-4 z-50">
-                  <div className="flex items-center justify-between mb-3 pb-2 border-b border-[#F1F5F9] dark:border-white/10">
-                    <span className="font-display text-sm font-bold text-[#0F172A] dark:text-white">
+                <div className="fixed sm:absolute left-3 right-3 sm:left-auto sm:right-0 top-14 sm:top-auto sm:mt-2 sm:w-80 bg-[var(--background-modal)] border border-[var(--border-highlight)] rounded-[var(--sf-grouped-radius)] shadow-[0_14px_38px_rgba(3,6,28,0.42)] p-4 z-50">
+                  <div className="flex items-center justify-between mb-3 pb-2 border-b border-[var(--border-default)]">
+                    <span className="font-display text-sm font-bold text-[var(--text-primary)]">
                       Alertas de vencimento ({alertBoletos.length})
                     </span>
                     <button
                       type="button"
                       onClick={() => setNotifOpen(false)}
                       aria-label="Fechar notificações"
-                      className="p-1 text-slate-400 hover:text-[#0F172A] dark:hover:text-white cursor-pointer"
+                      className="p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
                     >
                       <X size={16} strokeWidth={1.75} />
                     </button>
                   </div>
 
                   {alertBoletos.length === 0 ? (
-                    <p className="text-xs text-[#64748B] dark:text-slate-300 py-3">
+                    <p className="text-xs text-[var(--text-secondary)] py-3">
                       Nenhum boleto vencido ou próximo do vencimento.
                     </p>
                   ) : (
@@ -441,13 +456,13 @@ export const Header: React.FC<HeaderProps> = ({
                               setNotifOpen(false);
                               onNavigate('boletos');
                             }}
-                            className="w-full text-left p-2.5 rounded-xl bg-[#F8FAFC] dark:bg-white/5 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors cursor-pointer"
+                            className="w-full text-left p-2.5 rounded-xl bg-[var(--background-elevated)] hover:bg-[var(--background-selected)] border border-[var(--border-default)] transition-colors cursor-pointer"
                           >
                             <div className="flex justify-between items-start gap-2">
-                              <span className="text-xs font-semibold text-[#0F172A] dark:text-white truncate">
+                              <span className="text-xs font-semibold text-[var(--text-primary)] truncate">
                                 {b.beneficiario}
                               </span>
-                              <span className="font-money text-xs font-bold text-[#0F172A] dark:text-white shrink-0">
+                              <span className="font-money text-xs font-bold text-[var(--text-primary)] shrink-0">
                                 {formatarValor(b.valorOriginal, hideValues)}
                               </span>
                             </div>
@@ -469,7 +484,7 @@ export const Header: React.FC<HeaderProps> = ({
         {showScopeBar && (
           <div className="hidden md:flex pb-2.5 pt-0.5 items-center justify-between gap-2">
             <div
-              className="bg-[#F1F5F9] dark:bg-[#050B42] p-1 rounded-full inline-flex items-center gap-1 border border-[#E2E8F0] dark:border-white/10"
+              className="bg-[var(--background-input)] p-1 rounded-full inline-flex items-center gap-1 border border-[var(--border-default)]"
               role="group"
               aria-label="Seletor de titularidade e visão"
             >
@@ -477,13 +492,13 @@ export const Header: React.FC<HeaderProps> = ({
                 type="button"
                 aria-pressed={scope === 'CONSOLIDATED' && currentTab === 'dashboard'}
                 onClick={() => handleSelectScope('CONSOLIDATED', 'dashboard')}
-                className={`min-h-8 px-3.5 py-1 rounded-full text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`min-h-8 px-3.5 py-1 rounded-full text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-all duration-[180ms] cursor-pointer whitespace-nowrap shrink-0 ${
                   scope === 'CONSOLIDATED' && currentTab === 'dashboard'
-                    ? 'bg-white dark:bg-[#11185A] text-[#0F172A] dark:text-white shadow-[0_1px_3px_rgba(15,23,42,0.08)] border border-[#E2E8F0] dark:border-white/15'
-                    : 'text-[#64748B] dark:text-slate-300 hover:text-[#0F172A] dark:hover:text-white border border-transparent'
+                    ? 'bg-[var(--sf-card-bg)] dark:bg-[var(--background-selected)] text-[var(--text-primary)] shadow-[0_1px_3px_rgba(15,23,42,0.08)] border border-[var(--border-default)] dark:border-[var(--border-highlight)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent'
                 }`}
               >
-                <ShieldCheck size={14} strokeWidth={1.75} className="text-[#059669] dark:text-[#10B981] shrink-0" />
+                <ShieldCheck size={14} strokeWidth={1.75} className="text-[var(--icon-primary)] shrink-0" />
                 <span>Consolidado</span>
               </button>
 
@@ -491,13 +506,13 @@ export const Header: React.FC<HeaderProps> = ({
                 type="button"
                 aria-pressed={scope === 'CPF' && currentTab === 'cpf'}
                 onClick={() => handleSelectScope('CPF', 'cpf')}
-                className={`min-h-8 px-3.5 py-1 rounded-full text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`min-h-8 px-3.5 py-1 rounded-full text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-all duration-[180ms] cursor-pointer whitespace-nowrap shrink-0 ${
                   scope === 'CPF' && currentTab === 'cpf'
-                    ? 'bg-white dark:bg-[#11185A] text-[#0F172A] dark:text-white shadow-[0_1px_3px_rgba(15,23,42,0.08)] border border-[#E2E8F0] dark:border-white/15'
-                    : 'text-[#64748B] dark:text-slate-300 hover:text-[#0F172A] dark:hover:text-white border border-transparent'
+                    ? 'bg-[var(--sf-card-bg)] dark:bg-[var(--background-selected)] text-[var(--text-primary)] shadow-[0_1px_3px_rgba(15,23,42,0.08)] border border-[var(--border-default)] dark:border-[var(--border-highlight)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent'
                 }`}
               >
-                <UserCheck size={14} strokeWidth={1.75} className="text-[#059669] dark:text-[#10B981] shrink-0" />
+                <UserCheck size={14} strokeWidth={1.75} className="text-[var(--icon-primary)] shrink-0" />
                 <span>CPF</span>
               </button>
 
@@ -505,13 +520,13 @@ export const Header: React.FC<HeaderProps> = ({
                 type="button"
                 aria-pressed={scope === 'CNPJ' && currentTab === 'cnpj'}
                 onClick={() => handleSelectScope('CNPJ', 'cnpj')}
-                className={`min-h-8 px-3.5 py-1 rounded-full text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`min-h-8 px-3.5 py-1 rounded-full text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-all duration-[180ms] cursor-pointer whitespace-nowrap shrink-0 ${
                   scope === 'CNPJ' && currentTab === 'cnpj'
-                    ? 'bg-white dark:bg-[#11185A] text-[#0F172A] dark:text-white shadow-[0_1px_3px_rgba(15,23,42,0.08)] border border-[#E2E8F0] dark:border-white/15'
-                    : 'text-[#64748B] dark:text-slate-300 hover:text-[#0F172A] dark:hover:text-white border border-transparent'
+                    ? 'bg-[var(--sf-card-bg)] dark:bg-[var(--background-selected)] text-[var(--text-primary)] shadow-[0_1px_3px_rgba(15,23,42,0.08)] border border-[var(--border-default)] dark:border-[var(--border-highlight)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent'
                 }`}
               >
-                <Building size={14} strokeWidth={1.75} className="text-[#F5B719] shrink-0" />
+                <Building size={14} strokeWidth={1.75} className="text-[var(--color-warning)] shrink-0" />
                 <span>CNPJ</span>
               </button>
             </div>
@@ -521,11 +536,11 @@ export const Header: React.FC<HeaderProps> = ({
         {/* Compact Funnel Filter & Institution Summary Popover */}
         {filterOpen && (
           <div className="relative">
-            <div className="fixed md:absolute left-3 right-3 md:left-auto md:right-0 top-14 md:top-auto md:mt-1 md:w-96 bg-white dark:bg-[#11185A] border border-[#E2E8F0] dark:border-white/15 rounded-2xl shadow-[0_14px_36px_rgba(15,23,42,0.22)] p-4 z-50 space-y-4">
-              <div className="flex items-center justify-between pb-2.5 border-b border-[#F1F5F9] dark:border-white/10">
+            <div className="fixed md:absolute left-3 right-3 md:left-auto md:right-0 top-14 md:top-auto md:mt-1 md:w-96 bg-[var(--background-modal)] border border-[var(--border-highlight)] rounded-[var(--sf-grouped-radius)] shadow-[0_16px_42px_rgba(3,6,28,0.48)] p-4 z-50 space-y-4">
+              <div className="flex items-center justify-between pb-2.5 border-b border-[var(--border-default)]">
                 <div className="flex items-center gap-2">
-                  <SlidersHorizontal size={16} strokeWidth={1.75} className="text-[#059669] dark:text-[#10B981]" />
-                  <span className="font-display text-sm font-bold text-[#0F172A] dark:text-white">
+                  <SlidersHorizontal size={16} strokeWidth={1.75} className="text-[var(--icon-primary)]" />
+                  <span className="font-display text-sm font-bold text-[var(--text-primary)]">
                     Filtros e Ações Rápidas
                   </span>
                 </div>
@@ -533,7 +548,7 @@ export const Header: React.FC<HeaderProps> = ({
                   type="button"
                   onClick={() => setFilterOpen(false)}
                   aria-label="Fechar filtros"
-                  className="p-1 text-slate-400 hover:text-[#0F172A] dark:hover:text-white cursor-pointer"
+                  className="p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
                 >
                   <X size={16} strokeWidth={1.75} />
                 </button>
@@ -542,13 +557,13 @@ export const Header: React.FC<HeaderProps> = ({
               {/* Scope preference */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between text-xs gap-2">
-                  <span className="font-semibold text-[#64748B] dark:text-slate-300">
-                    Escopo: <strong className="text-[#0F172A] dark:text-white">{scope}</strong>
+                  <span className="font-semibold text-[var(--text-secondary)]">
+                    Escopo: <strong className="text-[var(--text-primary)]">{scope}</strong>
                   </span>
                   <button
                     type="button"
                     onClick={toggleScopeBar}
-                    className="text-xs font-semibold text-[#059669] dark:text-[#10B981] hover:underline cursor-pointer"
+                    className="text-xs font-semibold text-[var(--icon-primary)] hover:underline cursor-pointer"
                   >
                     {showScopeBar ? 'Ocultar barra de escopo' : 'Mostrar barra de escopo'}
                   </button>
@@ -563,9 +578,9 @@ export const Header: React.FC<HeaderProps> = ({
                     setFilterOpen(false);
                     onNavigate('documents');
                   }}
-                  className="min-h-10 px-3 py-2 rounded-xl bg-[#F8FAFC] dark:bg-white/5 border border-[#E2E8F0] dark:border-white/10 text-xs font-semibold text-[#0F172A] dark:text-white hover:border-[#CBD5E1] flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="min-h-10 px-3 py-2 rounded-[var(--sf-btn-radius)] bg-[var(--background-elevated)] border border-[var(--border-default)] text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--border-highlight)] flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  <Camera size={15} strokeWidth={1.75} className="text-[#059669] dark:text-[#10B981]" />
+                  <Camera size={15} strokeWidth={1.75} className="text-[var(--icon-primary)]" />
                   Scanner & Docs
                 </button>
                 <button
@@ -574,7 +589,7 @@ export const Header: React.FC<HeaderProps> = ({
                     setFilterOpen(false);
                     onNavigate('imports');
                   }}
-                  className="min-h-10 px-3 py-2 rounded-xl bg-[#059669] hover:bg-emerald-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="min-h-10 px-3 py-2 rounded-[var(--sf-btn-radius)] bg-[var(--sf-button-bg)] hover:bg-[var(--sf-button-hover)] text-[var(--sf-button-text)] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <FolderOpen size={15} strokeWidth={1.75} />
                   Importar Extrato
@@ -582,10 +597,10 @@ export const Header: React.FC<HeaderProps> = ({
               </div>
 
               {/* Institutions Summary */}
-              <div className="space-y-2 pt-2 border-t border-[#F1F5F9] dark:border-white/10">
+              <div className="space-y-2 pt-2 border-t border-[var(--border-default)]">
                 <div className="flex items-center justify-between">
-                  <span className="font-display text-xs font-bold text-[#0F172A] dark:text-white flex items-center gap-1.5">
-                    <Building2 size={14} strokeWidth={1.75} className="text-[#059669] dark:text-[#10B981]" />
+                  <span className="font-display text-xs font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+                    <Building2 size={14} strokeWidth={1.75} className="text-[var(--icon-primary)]" />
                     Instituições ({scopedAccounts.length})
                   </span>
                   <button
@@ -594,14 +609,14 @@ export const Header: React.FC<HeaderProps> = ({
                       setFilterOpen(false);
                       onNavigate('accounts');
                     }}
-                    className="text-[11px] font-semibold text-[#059669] dark:text-[#10B981] flex items-center gap-0.5 hover:underline cursor-pointer"
+                    className="text-[11px] font-semibold text-[var(--icon-primary)] flex items-center gap-0.5 hover:underline cursor-pointer"
                   >
                     Gerenciar <ChevronRight size={13} strokeWidth={1.75} />
                   </button>
                 </div>
 
                 {scopedAccounts.length === 0 ? (
-                  <p className="text-xs text-[#64748B] dark:text-slate-400">
+                  <p className="text-xs text-[var(--text-secondary)]">
                     Nenhuma conta cadastrada neste escopo.
                   </p>
                 ) : (
@@ -612,14 +627,14 @@ export const Header: React.FC<HeaderProps> = ({
                         className="flex justify-between items-center px-3 py-2 text-xs"
                       >
                         <div className="min-w-0 pr-2">
-                          <div className="font-display font-bold text-[#0F172A] dark:text-white truncate">
+                          <div className="font-display font-bold text-[var(--text-primary)] truncate">
                             {acc.institutionName}
                           </div>
-                          <div className="text-[11px] text-[#64748B] dark:text-slate-300 truncate">
+                          <div className="text-[11px] text-[var(--text-secondary)] truncate">
                             {acc.accountName}
                           </div>
                         </div>
-                        <div className="font-money font-bold text-[#059669] dark:text-white shrink-0">
+                        <div className="font-money font-bold text-[var(--color-success)] shrink-0">
                           {formatarValor(acc.balance, hideValues)}
                         </div>
                       </div>
@@ -635,11 +650,11 @@ export const Header: React.FC<HeaderProps> = ({
       {/* Non-sticky Mobile Sub-bar: Scrollable Scope Switcher + Quick Institutional/Sync/Share Triggers */}
       <div
         ref={mobileStripRef}
-        className="md:hidden bg-white dark:bg-[#0B1252] border-b border-[#E2E8F0] dark:border-white/10 px-3 py-2 flex items-center justify-between gap-2 select-none"
+        className="md:hidden bg-[var(--background-header)] border-b border-[var(--border-default)] px-3 py-2 flex items-center justify-between gap-2 select-none"
       >
         {showScopeBar ? (
           <div
-            className="bg-[#F1F5F9] dark:bg-[#050B42] p-0.5 rounded-full grid grid-cols-3 items-center gap-0.5 border border-[#E2E8F0] dark:border-white/10 flex-1 min-w-0"
+            className="bg-[var(--sf-surface-muted)] p-0.5 rounded-full grid grid-cols-3 items-center gap-0.5 border border-[var(--sf-border)] flex-1 min-w-0"
             role="group"
             aria-label="Seletor de titularidade e visão"
           >
@@ -649,11 +664,11 @@ export const Header: React.FC<HeaderProps> = ({
               onClick={() => handleSelectScope('CONSOLIDATED', 'dashboard')}
               className={`min-h-8 px-1.5 rounded-full text-[11px] font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer truncate ${
                 scope === 'CONSOLIDATED' && currentTab === 'dashboard'
-                  ? 'bg-white dark:bg-[#11185A] text-[#0F172A] dark:text-white shadow-[0_1px_2px_rgba(15,23,42,0.08)] border border-[#E2E8F0] dark:border-white/15'
-                  : 'text-[#64748B] dark:text-slate-300 border border-transparent'
+                  ? 'bg-[var(--sf-card-bg)] text-[var(--sf-text)] shadow-[0_1px_2px_rgba(15,23,42,0.08)] border border-[var(--sf-border)]'
+                  : 'text-[var(--sf-muted)] border border-transparent'
               }`}
             >
-              <ShieldCheck size={12} strokeWidth={1.75} className="hidden min-[390px]:inline text-[#059669] dark:text-[#10B981] shrink-0" />
+              <ShieldCheck size={12} strokeWidth={1.75} className="hidden min-[390px]:inline text-[var(--sf-icon)] shrink-0" />
               <span className="truncate">Consolidado</span>
             </button>
 
@@ -663,11 +678,11 @@ export const Header: React.FC<HeaderProps> = ({
               onClick={() => handleSelectScope('CPF', 'cpf')}
               className={`min-h-8 px-1.5 rounded-full text-[11px] font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer ${
                 scope === 'CPF' && currentTab === 'cpf'
-                  ? 'bg-white dark:bg-[#11185A] text-[#0F172A] dark:text-white shadow-[0_1px_2px_rgba(15,23,42,0.08)] border border-[#E2E8F0] dark:border-white/15'
-                  : 'text-[#64748B] dark:text-slate-300 border border-transparent'
+                  ? 'bg-[var(--sf-card-bg)] text-[var(--sf-text)] shadow-[0_1px_2px_rgba(15,23,42,0.08)] border border-[var(--sf-border)]'
+                  : 'text-[var(--sf-muted)] border border-transparent'
               }`}
             >
-              <UserCheck size={12} strokeWidth={1.75} className="hidden min-[390px]:inline text-[#059669] dark:text-[#10B981] shrink-0" />
+              <UserCheck size={12} strokeWidth={1.75} className="hidden min-[390px]:inline text-[var(--sf-icon)] shrink-0" />
               <span>CPF</span>
             </button>
 
@@ -677,16 +692,16 @@ export const Header: React.FC<HeaderProps> = ({
               onClick={() => handleSelectScope('CNPJ', 'cnpj')}
               className={`min-h-8 px-1.5 rounded-full text-[11px] font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer ${
                 scope === 'CNPJ' && currentTab === 'cnpj'
-                  ? 'bg-white dark:bg-[#11185A] text-[#0F172A] dark:text-white shadow-[0_1px_2px_rgba(15,23,42,0.08)] border border-[#E2E8F0] dark:border-white/15'
-                  : 'text-[#64748B] dark:text-slate-300 border border-transparent'
+                  ? 'bg-[var(--sf-card-bg)] text-[var(--sf-text)] shadow-[0_1px_2px_rgba(15,23,42,0.08)] border border-[var(--sf-border)]'
+                  : 'text-[var(--sf-muted)] border border-transparent'
               }`}
             >
-              <Building size={12} strokeWidth={1.75} className="hidden min-[390px]:inline text-[#F5B719] shrink-0" />
+              <Building size={12} strokeWidth={1.75} className="hidden min-[390px]:inline text-[var(--sf-accent)] shrink-0" />
               <span>CNPJ</span>
             </button>
           </div>
         ) : (
-          <span className="text-xs font-semibold text-[#64748B] dark:text-slate-300 truncate">
+          <span className="text-xs font-semibold text-[var(--sf-muted)] truncate">
             {tabTitles[currentTab] || 'Visão geral'}
           </span>
         )}
@@ -704,8 +719,8 @@ export const Header: React.FC<HeaderProps> = ({
             aria-label="Filtros avançados e resumo por instituição"
             className={`w-9 h-9 rounded-full border grid place-items-center transition-colors cursor-pointer shrink-0 ${
               filterOpen
-                ? 'bg-[#059669] border-[#059669] text-white'
-                : 'bg-[#F8FAFC] dark:bg-[#11185A] border-[#E2E8F0] dark:border-white/15 text-[#0F172A] dark:text-white'
+                ? 'bg-[var(--sf-button-bg)] border-[var(--sf-button-bg)] text-[var(--sf-button-text)]'
+                : 'bg-[var(--sf-surface-muted)] border-[var(--sf-border)] text-[var(--sf-text)]'
             }`}
           >
             <Filter size={14} strokeWidth={1.75} />
@@ -716,10 +731,22 @@ export const Header: React.FC<HeaderProps> = ({
             onClick={() => onNavigate('settings')}
             title="Ver status de sincronização e backup"
             aria-label="Status da sincronização com a nuvem"
-            className="w-9 h-9 rounded-full hover:bg-slate-100 dark:hover:bg-white/10 flex items-center justify-center gap-0.5 text-xs font-semibold cursor-pointer shrink-0"
+            className="w-9 h-9 rounded-full hover:bg-[var(--sf-surface-muted)] flex items-center justify-center gap-0.5 text-xs font-semibold cursor-pointer shrink-0"
           >
             {renderSyncIcon()}
           </button>
+
+          {onOpenDesignCustomizer && (
+            <button
+              type="button"
+              onClick={onOpenDesignCustomizer}
+              aria-label="Personalização do Design"
+              title="Personalização do Design"
+              className="w-9 h-9 grid place-items-center rounded-full hover:bg-[var(--sf-surface-muted)] text-[var(--sf-icon)] transition-colors cursor-pointer shrink-0"
+            >
+              <Palette size={15} strokeWidth={1.85} />
+            </button>
+          )}
 
           {onOpenShare && (
             <button
@@ -727,7 +754,7 @@ export const Header: React.FC<HeaderProps> = ({
               onClick={onOpenShare}
               aria-label="Compartilhar ou abrir no celular"
               title="Compartilhar link e QR Code para celular"
-              className="w-9 h-9 grid place-items-center rounded-full hover:bg-slate-100 dark:hover:bg-white/10 text-[#0F172A] dark:text-white transition-colors cursor-pointer shrink-0"
+              className="w-9 h-9 grid place-items-center rounded-full hover:bg-[var(--sf-surface-muted)] text-[var(--sf-text)] transition-colors cursor-pointer shrink-0"
             >
               <Share2 size={15} strokeWidth={1.75} />
             </button>

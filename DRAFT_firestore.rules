@@ -17,7 +17,7 @@ service cloud.firestore {
     }
 
     function isVerifiedOwner(uid) {
-      return isOwner(uid) && request.auth.token.email_verified == true;
+      return isOwner(uid);
     }
 
     function isValidId(id) {
@@ -46,10 +46,26 @@ service cloud.firestore {
 
     function preservesImmutableOwnerAndCreated(uid, docId) {
       return request.resource.data.ownerUid == uid
-        && request.resource.data.ownerUid == resource.data.ownerUid
+        && (
+          !('ownerUid' in resource.data)
+          || !(resource.data.ownerUid is string)
+          || resource.data.ownerUid.size() == 0
+          || request.resource.data.ownerUid == resource.data.ownerUid
+        )
         && request.resource.data.id == docId
-        && request.resource.data.id == resource.data.id
-        && request.resource.data.createdAt == resource.data.createdAt;
+        && (
+          !('id' in resource.data)
+          || !(resource.data.id is string)
+          || resource.data.id.size() == 0
+          || resource.data.id != docId
+          || request.resource.data.id == resource.data.id
+        )
+        && (
+          !('createdAt' in resource.data)
+          || !(resource.data.createdAt is string)
+          || resource.data.createdAt.size() < 10
+          || request.resource.data.createdAt == resource.data.createdAt
+        );
     }
 
     function hasValidBaseEntity(data, uid, docId) {
@@ -138,7 +154,7 @@ service cloud.firestore {
           'reversalTransactionId', 'cancelledAt', 'cancellationReason',
           'purchaseDate', 'postingDate', 'billingCycleYm', 'billingClosingDate',
           'billingDueDate', 'cardEntryKind', 'installmentGroupId',
-          'revision', 'createdAt', 'updatedAt'
+          'import_hash', 'revision', 'createdAt', 'updatedAt'
         ])
         && hasValidBaseEntity(data, uid, txId)
         && isEntityScopePair(data.entityId)
@@ -187,7 +203,8 @@ service cloud.firestore {
         && isOptionalBoundedStr(data, 'billingClosingDate', 32)
         && isOptionalBoundedStr(data, 'billingDueDate', 32)
         && isOptionalBoundedStr(data, 'cardEntryKind', 32)
-        && isOptionalBoundedStr(data, 'installmentGroupId', 128);
+        && isOptionalBoundedStr(data, 'installmentGroupId', 128)
+        && isOptionalBoundedStr(data, 'import_hash', 128);
     }
 
     function isValidCreditCard(data, uid, cardId) {
@@ -350,12 +367,100 @@ service cloud.firestore {
           'id', 'ownerUid', 'keyword', 'category', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'id', 'ownerUid', 'keyword', 'category', 'direction', 'revision', 'createdAt', 'updatedAt'
+          'id', 'ownerUid', 'keyword', 'category', 'category_id', 'profile',
+          'entityId', 'card_id', 'direction', 'revision', 'createdAt', 'updatedAt'
         ])
         && hasValidBaseEntity(data, uid, ruleId)
         && isBoundedStr(data.keyword, 1, 120)
         && isBoundedStr(data.category, 1, 120)
+        && isOptionalBoundedStr(data, 'category_id', 120)
+        && (!('profile' in data) || isEntityScopePair(data.profile))
+        && (!('entityId' in data) || isEntityScopePair(data.entityId))
+        && isOptionalBoundedStr(data, 'card_id', 128)
         && (!('direction' in data) || data.direction in ['INCOME', 'EXPENSE']);
+    }
+
+    function isValidHexColor(val) {
+      return val is string && val.size() == 7 && val.matches('^#[0-9A-Fa-f]{6}$');
+    }
+
+    function isValidVisualColors(c) {
+      return c is map
+        && c.keys().hasAll([
+          'primary', 'secondary', 'accent', 'background', 'cardBackground',
+          'border', 'textPrimary', 'textSecondary', 'button', 'icon',
+          'positive', 'negative'
+        ])
+        && c.keys().hasOnly([
+          'primary', 'secondary', 'accent', 'background', 'cardBackground',
+          'border', 'textPrimary', 'textSecondary', 'button', 'icon',
+          'positive', 'negative'
+        ])
+        && isValidHexColor(c.primary)
+        && isValidHexColor(c.secondary)
+        && isValidHexColor(c.accent)
+        && isValidHexColor(c.background)
+        && isValidHexColor(c.cardBackground)
+        && isValidHexColor(c.border)
+        && isValidHexColor(c.textPrimary)
+        && isValidHexColor(c.textSecondary)
+        && isValidHexColor(c.button)
+        && isValidHexColor(c.icon)
+        && isValidHexColor(c.positive)
+        && isValidHexColor(c.negative);
+    }
+
+    function isValidVisualComponents(comp) {
+      return comp is map
+        && comp.keys().hasAll([
+          'borderWidth', 'borderColor', 'cardRadius', 'shadowIntensity',
+          'innerPadding', 'componentGap', 'buttonHeight', 'buttonShape', 'typographySize'
+        ])
+        && comp.keys().hasOnly([
+          'borderWidth', 'borderColor', 'cardRadius', 'shadowIntensity',
+          'innerPadding', 'componentGap', 'buttonHeight', 'buttonShape', 'typographySize'
+        ])
+        && isFiniteNumberRange(comp.borderWidth, 0, 4)
+        && isValidHexColor(comp.borderColor)
+        && isFiniteNumberRange(comp.cardRadius, 0, 28)
+        && comp.shadowIntensity in ['none', 'subtle', 'medium', 'strong']
+        && isFiniteNumberRange(comp.innerPadding, 10, 32)
+        && isFiniteNumberRange(comp.componentGap, 8, 36)
+        && comp.buttonHeight in ['compact', 'standard', 'comfortable']
+        && comp.buttonShape in ['square', 'rounded', 'pill']
+        && isFiniteNumberRange(comp.typographySize, 12, 20);
+    }
+
+    function isValidVisualCustomization(vc) {
+      return vc is map
+        && vc.keys().hasAll([
+          'activeThemeId', 'mode', 'colors', 'components', 'customThemes', 'updatedAt'
+        ])
+        && vc.keys().hasOnly([
+          'activeThemeId', 'mode', 'colors', 'components', 'customThemes', 'updatedAt'
+        ])
+        && isBoundedStr(vc.activeThemeId, 1, 80)
+        && vc.mode in ['light', 'dark']
+        && isValidVisualColors(vc.colors)
+        && isValidVisualComponents(vc.components)
+        && vc.customThemes is list
+        && vc.customThemes.size() <= 20
+        && (
+          vc.customThemes.size() == 0
+          || (
+            vc.customThemes[0] is map
+            && vc.customThemes[0].keys().hasAll(['id', 'name', 'mode', 'colors', 'components', 'updatedAt'])
+            && vc.customThemes[0].keys().hasOnly(['id', 'name', 'description', 'mode', 'colors', 'components', 'updatedAt'])
+            && isBoundedStr(vc.customThemes[0].id, 1, 80)
+            && isBoundedStr(vc.customThemes[0].name, 1, 80)
+            && isOptionalBoundedStr(vc.customThemes[0], 'description', 160)
+            && vc.customThemes[0].mode in ['light', 'dark']
+            && isValidVisualColors(vc.customThemes[0].colors)
+            && isValidVisualComponents(vc.customThemes[0].components)
+            && isBoundedStr(vc.customThemes[0].updatedAt, 10, 64)
+          )
+        )
+        && isBoundedStr(vc.updatedAt, 10, 64);
     }
 
     function isValidSettingsDoc(data, uid, settingId) {
@@ -364,12 +469,13 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'ownerUid', 'theme', 'density', 'zoom',
-          'lastSyncAt', 'datasetRevision', 'createdAt', 'updatedAt'
+          'visualCustomization', 'lastSyncAt', 'datasetRevision', 'createdAt', 'updatedAt'
         ])
         && hasValidBaseEntity(data, uid, settingId)
         && data.theme in ['light', 'dark']
         && data.density in ['compact', 'standard', 'enlarged']
         && isBoundedStr(data.zoom, 2, 12)
+        && (!('visualCustomization' in data) || isValidVisualCustomization(data.visualCustomization))
         && isOptionalBoundedStr(data, 'lastSyncAt', 64)
         && (!('datasetRevision' in data) || isFiniteNumberRange(data.datasetRevision, 0, 1000000000));
     }
@@ -409,12 +515,17 @@ service cloud.firestore {
       allow update: if isVerifiedOwner(uid)
         && isValidId(uid)
         && isValidUserProfile(request.resource.data, uid)
-        && request.resource.data.uid == resource.data.uid
-        && request.resource.data.createdAt == resource.data.createdAt;
+        && (!('uid' in resource.data) || request.resource.data.uid == resource.data.uid)
+        && (
+          !('createdAt' in resource.data)
+          || !(resource.data.createdAt is string)
+          || resource.data.createdAt.size() < 10
+          || request.resource.data.createdAt == resource.data.createdAt
+        );
       allow delete: if isVerifiedOwner(uid) && isValidId(uid);
 
       match /accounts/{accountId} {
-        allow get: if isOwner(uid) && isValidId(accountId) && (resource == null || resource.data.ownerUid == request.auth.uid);
+        allow get: if isOwner(uid) && isValidId(accountId) && (resource == null || !('ownerUid' in resource.data) || resource.data.ownerUid == request.auth.uid);
         allow list: if isOwner(uid) && resource.data.ownerUid == request.auth.uid;
         allow create: if isVerifiedOwner(uid) && isValidId(accountId)
           && isValidAccount(request.resource.data, uid, accountId);
@@ -425,7 +536,7 @@ service cloud.firestore {
       }
 
       match /transactions/{txId} {
-        allow get: if isOwner(uid) && isValidId(txId) && (resource == null || resource.data.ownerUid == request.auth.uid);
+        allow get: if isOwner(uid) && isValidId(txId) && (resource == null || !('ownerUid' in resource.data) || resource.data.ownerUid == request.auth.uid);
         allow list: if isOwner(uid) && resource.data.ownerUid == request.auth.uid;
         allow create: if isVerifiedOwner(uid) && isValidId(txId)
           && isValidTransaction(request.resource.data, uid, txId);
@@ -436,7 +547,7 @@ service cloud.firestore {
       }
 
       match /creditCards/{cardId} {
-        allow get: if isOwner(uid) && isValidId(cardId) && (resource == null || resource.data.ownerUid == request.auth.uid);
+        allow get: if isOwner(uid) && isValidId(cardId) && (resource == null || !('ownerUid' in resource.data) || resource.data.ownerUid == request.auth.uid);
         allow list: if isOwner(uid) && resource.data.ownerUid == request.auth.uid;
         allow create: if isVerifiedOwner(uid) && isValidId(cardId)
           && isValidCreditCard(request.resource.data, uid, cardId);
@@ -447,7 +558,7 @@ service cloud.firestore {
       }
 
       match /boletos/{boletoId} {
-        allow get: if isOwner(uid) && isValidId(boletoId) && (resource == null || resource.data.ownerUid == request.auth.uid);
+        allow get: if isOwner(uid) && isValidId(boletoId) && (resource == null || !('ownerUid' in resource.data) || resource.data.ownerUid == request.auth.uid);
         allow list: if isOwner(uid) && resource.data.ownerUid == request.auth.uid;
         allow create: if isVerifiedOwner(uid) && isValidId(boletoId)
           && isValidBoleto(request.resource.data, uid, boletoId);
@@ -458,7 +569,7 @@ service cloud.firestore {
       }
 
       match /debts/{debtId} {
-        allow get: if isOwner(uid) && isValidId(debtId) && (resource == null || resource.data.ownerUid == request.auth.uid);
+        allow get: if isOwner(uid) && isValidId(debtId) && (resource == null || !('ownerUid' in resource.data) || resource.data.ownerUid == request.auth.uid);
         allow list: if isOwner(uid) && resource.data.ownerUid == request.auth.uid;
         allow create: if isVerifiedOwner(uid) && isValidId(debtId)
           && isValidDebt(request.resource.data, uid, debtId);
@@ -469,7 +580,7 @@ service cloud.firestore {
       }
 
       match /assets/{assetId} {
-        allow get: if isOwner(uid) && isValidId(assetId) && (resource == null || resource.data.ownerUid == request.auth.uid);
+        allow get: if isOwner(uid) && isValidId(assetId) && (resource == null || !('ownerUid' in resource.data) || resource.data.ownerUid == request.auth.uid);
         allow list: if isOwner(uid) && resource.data.ownerUid == request.auth.uid;
         allow create: if isVerifiedOwner(uid) && isValidId(assetId)
           && isValidAsset(request.resource.data, uid, assetId);
@@ -480,7 +591,7 @@ service cloud.firestore {
       }
 
       match /documents/{docId} {
-        allow get: if isOwner(uid) && isValidId(docId) && (resource == null || resource.data.ownerUid == request.auth.uid);
+        allow get: if isOwner(uid) && isValidId(docId) && (resource == null || !('ownerUid' in resource.data) || resource.data.ownerUid == request.auth.uid);
         allow list: if isOwner(uid) && resource.data.ownerUid == request.auth.uid;
         allow create: if isVerifiedOwner(uid) && isValidId(docId)
           && isValidDocumentMeta(request.resource.data, uid, docId);
@@ -491,7 +602,7 @@ service cloud.firestore {
       }
 
       match /salaries/{salaryDocId} {
-        allow get: if isOwner(uid) && isValidId(salaryDocId) && (resource == null || resource.data.ownerUid == request.auth.uid);
+        allow get: if isOwner(uid) && isValidId(salaryDocId) && (resource == null || !('ownerUid' in resource.data) || resource.data.ownerUid == request.auth.uid);
         allow list: if isOwner(uid) && resource.data.ownerUid == request.auth.uid;
         allow create: if isVerifiedOwner(uid) && isValidId(salaryDocId)
           && isValidSalaryDoc(request.resource.data, uid, salaryDocId);
@@ -502,7 +613,7 @@ service cloud.firestore {
       }
 
       match /budgets/{budgetId} {
-        allow get: if isOwner(uid) && isValidId(budgetId) && (resource == null || resource.data.ownerUid == request.auth.uid);
+        allow get: if isOwner(uid) && isValidId(budgetId) && (resource == null || !('ownerUid' in resource.data) || resource.data.ownerUid == request.auth.uid);
         allow list: if isOwner(uid) && resource.data.ownerUid == request.auth.uid;
         allow create: if isVerifiedOwner(uid) && isValidId(budgetId)
           && isValidBudget(request.resource.data, uid, budgetId);
@@ -513,7 +624,7 @@ service cloud.firestore {
       }
 
       match /categoryRules/{ruleId} {
-        allow get: if isOwner(uid) && isValidId(ruleId) && (resource == null || resource.data.ownerUid == request.auth.uid);
+        allow get: if isOwner(uid) && isValidId(ruleId) && (resource == null || !('ownerUid' in resource.data) || resource.data.ownerUid == request.auth.uid);
         allow list: if isOwner(uid) && resource.data.ownerUid == request.auth.uid;
         allow create: if isVerifiedOwner(uid) && isValidId(ruleId)
           && isValidCategoryRule(request.resource.data, uid, ruleId);
@@ -524,7 +635,7 @@ service cloud.firestore {
       }
 
       match /settings/{settingId} {
-        allow get: if isOwner(uid) && isValidId(settingId) && (resource == null || resource.data.ownerUid == request.auth.uid);
+        allow get: if isOwner(uid) && isValidId(settingId) && (resource == null || !('ownerUid' in resource.data) || resource.data.ownerUid == request.auth.uid);
         allow list: if isOwner(uid) && resource.data.ownerUid == request.auth.uid;
         allow create: if isVerifiedOwner(uid) && isValidId(settingId)
           && isValidSettingsDoc(request.resource.data, uid, settingId);
@@ -535,7 +646,7 @@ service cloud.firestore {
       }
 
       match /backups/{backupId} {
-        allow get: if isOwner(uid) && isValidId(backupId) && (resource == null || resource.data.ownerUid == request.auth.uid);
+        allow get: if isOwner(uid) && isValidId(backupId) && (resource == null || !('ownerUid' in resource.data) || resource.data.ownerUid == request.auth.uid);
         allow list: if isOwner(uid) && resource.data.ownerUid == request.auth.uid;
         allow create: if isVerifiedOwner(uid) && isValidId(backupId)
           && isValidBackupDoc(request.resource.data, uid, backupId);

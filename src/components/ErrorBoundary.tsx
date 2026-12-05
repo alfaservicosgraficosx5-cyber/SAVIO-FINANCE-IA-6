@@ -87,23 +87,23 @@ export class ErrorBoundary extends React.Component<
     }
 
     return (
-      <div className="min-h-dvh bg-[#F8FAFC] dark:bg-[#050B42] text-[#0F172A] dark:text-slate-100 flex items-center justify-center p-6">
+      <div className="min-h-dvh bg-[var(--background-primary,#F8FAFC)] text-[var(--text-primary,#0F172A)] flex items-center justify-center p-6">
         <div className="max-w-lg w-full sf-card rounded-2xl p-6 sm:p-8 space-y-5">
           <div className="flex items-center gap-3">
             <div className="sf-icon-badge-danger">
               <AlertTriangle size={20} />
             </div>
             <div>
-              <h1 className="font-display text-lg font-bold text-[#0F172A] dark:text-white">
+              <h1 className="font-display text-lg font-bold text-[var(--text-primary)]">
                 Algo deu errado na exibição
               </h1>
-              <p className="text-xs text-[#64748B] dark:text-slate-400">
+              <p className="text-xs text-[var(--text-secondary)]">
                 Seus registros salvos permanecem protegidos no dispositivo.
               </p>
             </div>
           </div>
 
-          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-[#E2E8F0] dark:border-slate-700 text-xs font-mono text-slate-700 dark:text-slate-300 break-words">
+          <div className="p-3.5 rounded-xl bg-[var(--background-elevated)] border border-[var(--border-default)] text-xs font-mono text-[var(--text-secondary)] break-words">
             {this.state.errorMessage}
           </div>
 

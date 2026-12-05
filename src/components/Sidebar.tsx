@@ -60,20 +60,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
   let lastSection = '';
 
   return (
-    <aside className="w-56 lg:w-64 bg-[#061E3E] dark:bg-[#040836] text-white p-4 lg:p-5 flex flex-col flex-shrink-0 select-none border-r border-white/10 font-sans">
+    <aside className="w-56 lg:w-64 bg-[var(--background-sidebar)] text-[var(--sf-primary-text)] p-4 lg:p-5 flex flex-col flex-shrink-0 select-none border-r border-[var(--border-default)] dark:border-[var(--border-default)] font-sans transition-colors duration-[180ms]">
       <div className="px-1 py-1 mb-2">
         <SavioFinancasLogo size={40} subtitle />
       </div>
 
-      <div className="my-3 px-3 py-3 bg-[#0C2A52] dark:bg-[#11185A] rounded-xl flex items-center gap-3 border border-white/10">
-        <div className="w-9 h-9 rounded-full bg-[#10B981]/20 text-[#10B981] grid place-items-center font-display font-bold text-sm shrink-0 border border-[#10B981]/30">
+      <div className="my-3 px-3 py-3 bg-[var(--sf-sidebar-surface)] rounded-xl flex items-center gap-3 border border-white/10 dark:border-[var(--border-default)]">
+        <div className="w-9 h-9 rounded-full bg-[var(--sf-icon-bg)] text-[var(--sf-accent)] grid place-items-center font-display font-bold text-sm shrink-0 border border-white/15">
           {(currentUser?.displayName || 'SF').slice(0, 2).toUpperCase()}
         </div>
         <div className="overflow-hidden flex-1 min-w-0">
-          <p className="font-display text-xs font-bold text-white truncate">
+          <p className="font-display text-xs font-bold text-[var(--sf-primary-text)] truncate">
             {currentUser?.displayName || 'Titular CPF & CNPJ'}
           </p>
-          <small className="block text-[11px] text-white/75 truncate">
+          <small className="block text-[11px] opacity-75 truncate">
             {currentUser?.email || 'Gestão consolidada'}
           </small>
         </div>
@@ -83,7 +83,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             onClick={onSignOut}
             title="Sair da conta"
             aria-label="Sair da conta"
-            className="p-1.5 rounded-lg text-white/75 hover:text-white hover:bg-[#061E3E] dark:hover:bg-white/10 cursor-pointer shrink-0"
+            className="p-1.5 rounded-lg opacity-75 hover:opacity-100 hover:bg-white/10 cursor-pointer shrink-0 transition-colors duration-[180ms]"
           >
             <LogOut size={14} strokeWidth={1.75} />
           </button>
@@ -91,7 +91,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       <nav className="flex-1 space-y-1 overflow-y-auto pr-1">
-        {menuItems.map((item) => {
+        {menuItems.map((item, idx) => {
           const showSectionHeader = item.section !== lastSection;
           lastSection = item.section;
           const Icon = item.icon;
@@ -100,26 +100,40 @@ export const Sidebar: React.FC<SidebarProps> = ({
           return (
             <React.Fragment key={item.id}>
               {showSectionHeader && (
-                <div className="text-[10px] text-white/55 tracking-widest px-3 pt-4 pb-1 font-semibold uppercase">
+                <div
+                  className={`text-[10px] tracking-widest px-3 pb-1 font-semibold uppercase text-white/55 dark:text-[var(--text-muted)] ${
+                    idx > 0 ? 'mt-3 pt-3 border-t border-white/10 dark:border-[var(--border-default)]/60' : 'pt-2'
+                  }`}
+                >
                   {item.section}
                 </div>
               )}
               <button
                 type="button"
                 onClick={() => setCurrentTab(item.id)}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
+                className={`relative w-full flex items-center gap-3 px-3 py-2.5 rounded-[var(--sf-btn-radius)] text-xs font-medium transition-all duration-[180ms] cursor-pointer ${
                   isActive
-                    ? 'bg-[#059669] text-white font-semibold'
-                    : 'text-white/80 hover:bg-[#0C2A52] dark:hover:bg-[#11185A] hover:text-white'
+                    ? 'bg-[var(--sf-button-bg)] dark:bg-[var(--background-selected)] text-[var(--sf-button-text)] dark:text-white font-semibold border border-transparent dark:border-[var(--border-highlight)] shadow-2xs'
+                    : 'text-white/80 dark:text-[var(--text-secondary)] hover:text-white hover:bg-white/10 dark:hover:bg-[var(--background-elevated)]'
                 }`}
               >
+                {isActive && (
+                  <span
+                    aria-hidden="true"
+                    className="hidden dark:block w-1 h-4 rounded-full bg-[var(--icon-primary)] shrink-0"
+                  />
+                )}
                 <Icon
                   strokeWidth={1.75}
-                  className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : 'text-white/75'}`}
+                  className={`w-4 h-4 shrink-0 ${
+                    isActive
+                      ? 'text-current dark:text-[var(--icon-primary)]'
+                      : 'text-white/75 dark:text-[var(--icon-secondary)]'
+                  }`}
                 />
                 <span className="truncate flex-1 text-left">{item.label}</span>
                 {item.id === 'notifications' && pendingBankNotificationsCount > 0 && (
-                  <span className="font-money text-[11px] font-bold text-[#F5B719]">
+                  <span className="font-money text-[11px] font-bold text-[var(--sf-accent)]">
                     {pendingBankNotificationsCount}
                   </span>
                 )}
@@ -129,9 +143,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
         })}
       </nav>
 
-      <div className="mt-4 pt-3 border-t border-white/10 text-[11px] text-white/65 flex items-center justify-between">
+      <div className="mt-4 pt-3 border-t border-white/10 dark:border-[var(--border-default)] text-[11px] text-white/70 dark:text-[var(--text-muted)] flex items-center justify-between">
         <span className="font-medium">Sávio Finanças Pro</span>
-        <span className="inline-block w-2 h-2 rounded-full bg-[#10B981]" />
+        <span className="font-mono text-[10px] opacity-80">IA 5</span>
       </div>
     </aside>
   );

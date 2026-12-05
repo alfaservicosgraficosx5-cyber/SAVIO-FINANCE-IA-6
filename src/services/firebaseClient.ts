@@ -7,6 +7,8 @@ import {
 } from 'firebase/auth';
 import {
   getFirestore,
+  initializeFirestore,
+  enableNetwork,
   doc,
   getDocFromServer,
   type Firestore,
@@ -70,10 +72,21 @@ if (typeof window !== 'undefined' && typeof indexedDB !== 'undefined') {
   });
 }
 
-// Named database configured by firebase-applet-config.json (critical for production reads/writes)
-export const firestore: Firestore = resolvedFirebaseConfig.firestoreDatabaseId
-  ? getFirestore(app, resolvedFirebaseConfig.firestoreDatabaseId)
-  : getFirestore(app);
+// Named database configured by firebase-applet-config.json (critical for production reads/writes).
+// experimentalAutoDetectLongPolling prevents false "client is offline" failures when WebChannel
+// streaming is blocked or throttled in embedded preview iframes, proxies, or mobile networks.
+function createFirestoreInstance(): Firestore {
+  const dbId = resolvedFirebaseConfig.firestoreDatabaseId;
+  try {
+    return dbId
+      ? initializeFirestore(app, { experimentalAutoDetectLongPolling: true }, dbId)
+      : initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
+  } catch {
+    return dbId ? getFirestore(app, dbId) : getFirestore(app);
+  }
+}
+
+export const firestore: Firestore = createFirestoreInstance();
 
 export const firestoreDb: Firestore = firestore;
 
@@ -108,17 +121,48 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+function isClientOfflineError(error: unknown): boolean {
+  if (!error) return false;
+  const msg = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code || '').toLowerCase()
+      : '';
+  return (
+    msg.includes('the client is offline') ||
+    msg.includes('client is offline') ||
+    code === 'unavailable'
+  );
+}
+
 export async function testFirestoreConnection(): Promise<{
   reachable: boolean;
   offline: boolean;
 }> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return { reachable: false, offline: true };
+  }
+
   try {
     await getDocFromServer(doc(firestore, 'test', 'connection'));
     return { reachable: true, offline: false };
   } catch (error) {
-    if (error instanceof Error && error.message.toLowerCase().includes('the client is offline')) {
-      console.error('Firestore client is offline. Verify Firebase configuration and network state.');
-      return { reachable: false, offline: true };
+    if (isClientOfflineError(error)) {
+      try {
+        await enableNetwork(firestore).catch(() => {});
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        await getDocFromServer(doc(firestore, 'test', 'connection'));
+        return { reachable: true, offline: false };
+      } catch (retryError) {
+        if (isClientOfflineError(retryError)) {
+          console.warn(
+            'Firestore client temporarily offline; keeping local persistence active until network recovers.'
+          );
+          return { reachable: false, offline: true };
+        }
+        // Permission denied or missing test doc still confirms server reachability
+        return { reachable: true, offline: false };
+      }
     }
     // Permission denied or missing test doc still confirms server reachability
     return { reachable: true, offline: false };

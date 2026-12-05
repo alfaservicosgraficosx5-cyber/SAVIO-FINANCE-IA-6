@@ -36,12 +36,12 @@ export const FinanceSummaryCard: React.FC<FinanceSummaryCardProps> = ({
 
   const valueColorClass =
     tone === 'income'
-      ? 'text-[#059669] dark:text-[#10B981]'
+      ? 'text-[var(--sf-positive)]'
       : tone === 'expense'
-        ? 'text-[#DC3545] dark:text-red-400'
+        ? 'text-[var(--sf-negative)]'
         : tone === 'amber'
-          ? 'text-amber-600 dark:text-amber-300'
-          : 'text-[#0F172A] dark:text-white';
+          ? 'text-[var(--sf-accent)]'
+          : 'text-[var(--sf-text)]';
 
   const badgeClass =
     tone === 'income'
@@ -55,7 +55,7 @@ export const FinanceSummaryCard: React.FC<FinanceSummaryCardProps> = ({
   const content = (
     <>
       <div className="flex items-center justify-between gap-1.5 sm:gap-2">
-        <span className="font-sans text-xs font-medium text-[#64748B] dark:text-slate-300 truncate group-hover:text-[#0F172A] dark:group-hover:text-white transition-colors">
+        <span className="font-sans text-xs font-medium text-[var(--sf-muted)] truncate group-hover:text-[var(--sf-text)] transition-colors">
           {mobileTitle ? (
             <>
               <span className="hidden sm:inline">{title}</span>
@@ -78,7 +78,7 @@ export const FinanceSummaryCard: React.FC<FinanceSummaryCardProps> = ({
         {formatarValor(value, hideValues)}
       </div>
       {(subtitle || mobileSubtitle || footerRight || onClick) && (
-        <div className="flex items-center justify-between gap-1.5 sm:gap-2 mt-1 sm:mt-1.5 text-[11px] text-[#64748B] dark:text-slate-300">
+        <div className="flex items-center justify-between gap-1.5 sm:gap-2 mt-1 sm:mt-1.5 text-[11px] text-[var(--sf-muted)]">
           <span className="truncate">
             {mobileSubtitle ? (
               <>
@@ -91,7 +91,7 @@ export const FinanceSummaryCard: React.FC<FinanceSummaryCardProps> = ({
           </span>
           {footerRight ||
             (onClick && (
-              <span className="inline-flex items-center gap-0.5 font-semibold text-[#059669] dark:text-[#10B981] shrink-0">
+              <span className="inline-flex items-center gap-0.5 font-semibold text-[var(--sf-icon)] shrink-0">
                 {hintText && <span className="hidden sm:inline">{hintText}</span>}
                 <ChevronRight
                   size={13}
@@ -111,8 +111,8 @@ export const FinanceSummaryCard: React.FC<FinanceSummaryCardProps> = ({
         type="button"
         onClick={onClick}
         aria-label={ariaLabel || `Abrir detalhamento de ${title}`}
-        className={`sf-card-interactive group text-left p-3 sm:p-5 min-h-[44px] flex flex-col justify-between cursor-pointer w-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[#059669] ${
-          active ? 'ring-2 ring-[#059669] border-[#059669]' : ''
+        className={`sf-card-interactive group text-left p-3 sm:p-5 min-h-[44px] flex flex-col justify-between cursor-pointer w-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sf-icon)] ${
+          active ? 'ring-2 ring-[var(--sf-icon)] border-[var(--sf-icon)]' : ''
         }`}
       >
         {content}

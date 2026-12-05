@@ -59,6 +59,13 @@ import { usePrivacy } from '../contexts/PrivacyContext';
 import { formatarValor } from '../utils/formatters';
 import { fromCents } from '../domain/money/money';
 import { Eye, EyeOff, Layers, PanelLeftClose } from 'lucide-react';
+import { VisualCustomizationPanel } from './VisualCustomizationPanel';
+import {
+  applyVisualThemeToDocument,
+  createDefaultVisualState,
+  saveUserVisualCustomization,
+  type UserVisualCustomizationState,
+} from '../utils/visualTheme';
 
 interface SettingsViewProps {
   dataset: AppDataset;
@@ -74,6 +81,13 @@ interface SettingsViewProps {
   onResetData: () => { ok: boolean; error?: string } | void;
   theme: 'light' | 'dark';
   setTheme: (theme: 'light' | 'dark') => void;
+  visualThemeState?: UserVisualCustomizationState;
+  onPreviewVisualTheme?: (draft: UserVisualCustomizationState) => void;
+  onSaveVisualTheme?: (
+    nextState: UserVisualCustomizationState
+  ) => Promise<{ ok: boolean; syncedCloud?: boolean; error?: string }>;
+  onCancelVisualPreview?: () => void;
+  onOpenDesignDrawer?: () => void;
   density: 'compact' | 'standard' | 'enlarged';
   setDensity: (density: 'compact' | 'standard' | 'enlarged') => void;
   zoom: string;
@@ -114,6 +128,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onResetData,
   theme,
   setTheme,
+  visualThemeState,
+  onPreviewVisualTheme,
+  onSaveVisualTheme,
+  onCancelVisualPreview,
+  onOpenDesignDrawer,
   density,
   setDensity,
   zoom,
@@ -172,6 +191,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const fullBackup = useMemo(() => buildFullBackup(dataset), [dataset]);
   const currentCounts = useMemo(() => getBackupCounts(dataset), [dataset]);
+  const resolvedVisualTheme = useMemo(
+    () => visualThemeState ?? dataset.settings?.visualCustomization ?? createDefaultVisualState(theme),
+    [visualThemeState, dataset.settings?.visualCustomization, theme]
+  );
 
   const handleExportFullBackup = async () => {
     setBackupError('');
@@ -544,17 +567,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
           <div>
-            <label className="block text-xs font-semibold text-[#64748B] dark:text-slate-400 mb-2">
+            <label className="block text-xs font-semibold text-[var(--sf-muted)] mb-2">
               Tema da Interface
             </label>
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() => setTheme('light')}
-                className={`min-h-12 px-3 rounded-xl text-xs font-bold border flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                className={`min-h-12 px-3 rounded-[var(--sf-btn-radius)] text-xs font-bold border flex items-center justify-center gap-2 transition-all cursor-pointer ${
                   theme === 'light'
-                    ? 'bg-[#061E3E] text-white border-[#061E3E]'
-                    : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-[#E2E8F0] dark:border-slate-700'
+                    ? 'bg-[var(--sf-primary)] text-[var(--sf-primary-text)] border-[var(--sf-primary)]'
+                    : 'bg-[var(--sf-card-bg)] text-[var(--sf-text)] border-[var(--sf-border)]'
                 }`}
               >
                 <Sun className="w-4 h-4 text-amber-400" /> Claro
@@ -562,10 +585,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <button
                 type="button"
                 onClick={() => setTheme('dark')}
-                className={`min-h-12 px-3 rounded-xl text-xs font-bold border flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                className={`min-h-12 px-3 rounded-[var(--sf-btn-radius)] text-xs font-bold border flex items-center justify-center gap-2 transition-all cursor-pointer ${
                   theme === 'dark'
-                    ? 'bg-[#059669] text-white border-[#059669]'
-                    : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-[#E2E8F0] dark:border-slate-700'
+                    ? 'bg-[var(--sf-button-bg)] text-[var(--sf-button-text)] border-[var(--sf-button-bg)]'
+                    : 'bg-[var(--sf-card-bg)] text-[var(--sf-text)] border-[var(--sf-border)]'
                 }`}
               >
                 <Moon className="w-4 h-4 text-indigo-300" /> Escuro
@@ -574,14 +597,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
 
           <div>
-            <label htmlFor="cfg-density" className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2">
+            <label htmlFor="cfg-density" className="block text-xs font-semibold text-[var(--sf-muted)] mb-2">
               Modo de Densidade
             </label>
             <select
               id="cfg-density"
               value={density}
               onChange={(e) => setDensity(e.target.value as 'compact' | 'standard' | 'enlarged')}
-              className="w-full border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 outline-none focus:border-emerald-500 min-h-12"
+              className="w-full border border-[var(--sf-border)] rounded-[var(--sf-btn-radius)] px-3 py-2 text-sm font-medium text-[var(--sf-text)] bg-[var(--sf-card-bg)] outline-none focus:border-[var(--sf-icon)] min-h-12"
             >
               <option value="compact">Compacto</option>
               <option value="standard">Padrão</option>
@@ -590,21 +613,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
 
           <div>
-            <span className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2">
+            <span className="block text-xs font-semibold text-[var(--sf-muted)] mb-2">
               Grade das tabelas
             </span>
             <TableGridSelector variant="full" />
           </div>
 
           <div>
-            <label htmlFor="cfg-zoom" className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2">
+            <label htmlFor="cfg-zoom" className="block text-xs font-semibold text-[var(--sf-muted)] mb-2">
               Escala da Interface (acessibilidade)
             </label>
             <select
               id="cfg-zoom"
               value={zoom}
               onChange={(e) => setZoom(e.target.value)}
-              className="w-full border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 outline-none focus:border-emerald-500 min-h-12"
+              className="w-full border border-[var(--sf-border)] rounded-[var(--sf-btn-radius)] px-3 py-2 text-sm font-medium text-[var(--sf-text)] bg-[var(--sf-card-bg)] outline-none focus:border-[var(--sf-icon)] min-h-12"
             >
               <option value="87.5%">87,5% (Compacto)</option>
               <option value="100%">100% (Padrão)</option>
@@ -688,6 +711,38 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </span>
           </button>
         </div>
+
+        <VisualCustomizationPanel
+          variant="embedded"
+          savedState={resolvedVisualTheme}
+          userUid={currentUser?.uid}
+          onOpenDrawerMode={onOpenDesignDrawer}
+          onPreviewTheme={(draft) => {
+            if (onPreviewVisualTheme) {
+              onPreviewVisualTheme(draft);
+            } else {
+              applyVisualThemeToDocument(draft, true);
+              setTheme(draft.mode);
+            }
+          }}
+          onSaveTheme={async (nextState) => {
+            if (onSaveVisualTheme) {
+              return onSaveVisualTheme(nextState);
+            }
+            const saved = saveUserVisualCustomization(nextState, currentUser?.uid);
+            applyVisualThemeToDocument(saved, true);
+            setTheme(saved.mode);
+            return { ok: true, syncedCloud: false };
+          }}
+          onCancelPreview={() => {
+            if (onCancelVisualPreview) {
+              onCancelVisualPreview();
+            } else {
+              applyVisualThemeToDocument(resolvedVisualTheme, true);
+              setTheme(resolvedVisualTheme.mode);
+            }
+          }}
+        />
       </div>
 
       {/* Full Backup Export / Import with Preview & Snapshot */}

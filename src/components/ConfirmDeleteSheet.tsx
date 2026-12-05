@@ -30,8 +30,8 @@ export const ConfirmDeleteSheet: React.FC<ConfirmDeleteSheetProps> = ({
       headerVariant="danger"
     >
       <div className="space-y-4">
-        <div className="p-3.5 rounded-xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 flex items-start gap-2.5 text-xs text-red-900 dark:text-red-200">
-          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-red-600 dark:text-red-400" />
+        <div className="p-3.5 rounded-xl bg-[var(--sf-negative-bg)] border border-[var(--sf-negative)]/35 flex items-start gap-2.5 text-xs text-[var(--sf-text)]">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[var(--sf-negative)]" />
           <div className="space-y-1">
             <div className="font-bold text-sm">{itemLabel}</div>
             {description && <p className="opacity-90 leading-relaxed">{description}</p>}
@@ -42,14 +42,14 @@ export const ConfirmDeleteSheet: React.FC<ConfirmDeleteSheetProps> = ({
           <button
             type="button"
             onClick={onCancel}
-            className="flex-1 min-h-12 border border-slate-300 dark:border-slate-700 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+            className="sf-btn-secondary flex-1 px-4 text-sm cursor-pointer"
           >
             Cancelar
           </button>
           <button
             type="button"
             onClick={onConfirm}
-            className="flex-[1.4] min-h-12 bg-red-600 hover:bg-red-700 text-white rounded-xl text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
+            className="flex-[1.4] min-h-[var(--sf-btn-height)] bg-[var(--sf-negative)] hover:opacity-90 text-white rounded-[var(--sf-btn-radius)] text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
           >
             <Trash2 size={16} /> {confirmLabel}
           </button>

@@ -49,13 +49,13 @@ interface FinanceChartProps {
 }
 
 const DEFAULT_COLORS = [
-  '#059669',
-  '#2563EB',
-  '#0EA5E9',
-  '#7C3AED',
-  '#F59E0B',
-  '#EF4444',
-  '#64748B',
+  'var(--color-success, #10B981)',
+  'var(--color-info, #60A5FA)',
+  'var(--color-purple, #A78BFA)',
+  'var(--color-warning, #FBBF24)',
+  'var(--color-danger, #F87171)',
+  '#34D399',
+  'var(--text-muted, #8492B9)',
 ];
 
 export const FinanceChart: React.FC<FinanceChartProps> = ({
@@ -83,17 +83,15 @@ export const FinanceChart: React.FC<FinanceChartProps> = ({
     defaultCollapsedOnMobile: collapsible && defaultCollapsedOnMobile,
   });
 
-  const isDark =
-    typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
-
-  const gridStroke = isDark ? 'rgba(255,255,255,0.1)' : '#E2E8F0';
-  const tickColor = isDark ? '#CBD5E1' : '#64748B';
+  const gridStroke = 'var(--border-default, #303D78)';
+  const tickColor = 'var(--text-secondary, #B8C4E3)';
   const tooltipStyle = {
-    backgroundColor: isDark ? '#11185A' : '#FFFFFF',
-    borderColor: isDark ? 'rgba(255,255,255,0.16)' : '#CBD5E1',
+    backgroundColor: 'var(--background-elevated, #17245F)',
+    borderColor: 'var(--border-highlight, #46558F)',
     borderRadius: '12px',
-    color: isDark ? '#F8FAFC' : '#0F172A',
+    color: 'var(--text-primary, #FFFFFF)',
     fontSize: '12px',
+    boxShadow: 'var(--sf-card-shadow)',
   };
 
   const yAxisFmt = (v: number) => {
@@ -139,7 +137,7 @@ export const FinanceChart: React.FC<FinanceChartProps> = ({
                 </p>
               )}
             </div>
-            <span className="w-7 h-7 rounded-lg bg-[#F1F5F9] dark:bg-white/10 text-[#475569] dark:text-slate-300 grid place-items-center shrink-0">
+            <span className="w-7 h-7 rounded-lg bg-[var(--background-elevated)] text-[var(--text-secondary)] grid place-items-center shrink-0 border border-[var(--border-default)]">
               <ChevronDown
                 size={15}
                 className={`transition-transform duration-150 ${isCollapsed ? '' : 'rotate-180'}`}
@@ -219,14 +217,14 @@ export const FinanceChart: React.FC<FinanceChartProps> = ({
                   key={`${label}-${idx}`}
                   type="button"
                   onClick={() => onSliceClick?.(entry)}
-                  className="w-full min-h-10 sm:min-h-9 flex items-center justify-between gap-2 text-left hover:bg-slate-50 dark:hover:bg-white/5 px-2 py-1.5 rounded-lg transition-colors cursor-pointer min-w-0"
+                  className="w-full min-h-10 sm:min-h-9 flex items-center justify-between gap-2 text-left hover:bg-[var(--background-selected)] px-2 py-1.5 rounded-lg transition-colors cursor-pointer min-w-0"
                 >
                   <span className="flex items-center gap-2 min-w-0">
                     <span
                       className="w-2.5 h-2.5 rounded-sm shrink-0"
                       style={{ backgroundColor: color }}
                     />
-                    <span className="truncate text-[#0F172A] dark:text-slate-200 font-medium">
+                    <span className="truncate text-[var(--text-primary)] font-medium">
                       {label}
                     </span>
                   </span>
@@ -254,7 +252,7 @@ export const FinanceChart: React.FC<FinanceChartProps> = ({
                     String(name || ''),
                   ]}
                 />
-                <Legend wrapperStyle={{ fontSize: '11px' }} />
+                <Legend wrapperStyle={{ fontSize: '11px', color: 'var(--text-secondary)' }} />
                 {series.map((s) => (
                   <Bar
                     key={s.dataKey}
@@ -280,7 +278,7 @@ export const FinanceChart: React.FC<FinanceChartProps> = ({
                     String(name || ''),
                   ]}
                 />
-                <Legend wrapperStyle={{ fontSize: '11px' }} />
+                <Legend wrapperStyle={{ fontSize: '11px', color: 'var(--text-secondary)' }} />
                 {series.map((s) => (
                   <Area
                     key={s.dataKey}
@@ -306,7 +304,7 @@ export const FinanceChart: React.FC<FinanceChartProps> = ({
                     String(name || ''),
                   ]}
                 />
-                <Legend wrapperStyle={{ fontSize: '11px' }} />
+                <Legend wrapperStyle={{ fontSize: '11px', color: 'var(--text-secondary)' }} />
                 {series.map((s) => (
                   <Line
                     key={s.dataKey}

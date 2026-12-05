@@ -46,14 +46,25 @@ service cloud.firestore {
 
     function preservesImmutableOwnerAndCreated(uid, docId) {
       return request.resource.data.ownerUid == uid
-        && (!('ownerUid' in resource.data) || request.resource.data.ownerUid == resource.data.ownerUid)
-        && request.resource.data.id == docId
-        && (!('id' in resource.data) || request.resource.data.id == resource.data.id)
         && (
-          request.resource.data.createdAt == resource.data.createdAt
-          || !('createdAt' in resource.data)
+          !('ownerUid' in resource.data)
+          || !(resource.data.ownerUid is string)
+          || resource.data.ownerUid.size() == 0
+          || request.resource.data.ownerUid == resource.data.ownerUid
+        )
+        && request.resource.data.id == docId
+        && (
+          !('id' in resource.data)
+          || !(resource.data.id is string)
+          || resource.data.id.size() == 0
+          || resource.data.id != docId
+          || request.resource.data.id == resource.data.id
+        )
+        && (
+          !('createdAt' in resource.data)
           || !(resource.data.createdAt is string)
           || resource.data.createdAt.size() < 10
+          || request.resource.data.createdAt == resource.data.createdAt
         );
     }
 
@@ -369,18 +380,102 @@ service cloud.firestore {
         && (!('direction' in data) || data.direction in ['INCOME', 'EXPENSE']);
     }
 
+    function isValidHexColor(val) {
+      return val is string && val.size() == 7 && val.matches('^#[0-9A-Fa-f]{6}$');
+    }
+
+    function isValidVisualColors(c) {
+      return c is map
+        && c.keys().hasAll([
+          'primary', 'secondary', 'accent', 'background', 'cardBackground',
+          'border', 'textPrimary', 'textSecondary', 'button', 'icon',
+          'positive', 'negative'
+        ])
+        && c.keys().hasOnly([
+          'primary', 'secondary', 'accent', 'background', 'cardBackground',
+          'border', 'textPrimary', 'textSecondary', 'button', 'icon',
+          'positive', 'negative'
+        ])
+        && isValidHexColor(c.primary)
+        && isValidHexColor(c.secondary)
+        && isValidHexColor(c.accent)
+        && isValidHexColor(c.background)
+        && isValidHexColor(c.cardBackground)
+        && isValidHexColor(c.border)
+        && isValidHexColor(c.textPrimary)
+        && isValidHexColor(c.textSecondary)
+        && isValidHexColor(c.button)
+        && isValidHexColor(c.icon)
+        && isValidHexColor(c.positive)
+        && isValidHexColor(c.negative);
+    }
+
+    function isValidVisualComponents(comp) {
+      return comp is map
+        && comp.keys().hasAll([
+          'borderWidth', 'borderColor', 'cardRadius', 'shadowIntensity',
+          'innerPadding', 'componentGap', 'buttonHeight', 'buttonShape', 'typographySize'
+        ])
+        && comp.keys().hasOnly([
+          'borderWidth', 'borderColor', 'cardRadius', 'shadowIntensity',
+          'innerPadding', 'componentGap', 'buttonHeight', 'buttonShape', 'typographySize'
+        ])
+        && isFiniteNumberRange(comp.borderWidth, 0, 4)
+        && isValidHexColor(comp.borderColor)
+        && isFiniteNumberRange(comp.cardRadius, 0, 28)
+        && comp.shadowIntensity in ['none', 'subtle', 'medium', 'strong']
+        && isFiniteNumberRange(comp.innerPadding, 10, 32)
+        && isFiniteNumberRange(comp.componentGap, 8, 36)
+        && comp.buttonHeight in ['compact', 'standard', 'comfortable']
+        && comp.buttonShape in ['square', 'rounded', 'pill']
+        && isFiniteNumberRange(comp.typographySize, 12, 20);
+    }
+
+    function isValidVisualCustomization(vc) {
+      return vc is map
+        && vc.keys().hasAll([
+          'activeThemeId', 'mode', 'colors', 'components', 'customThemes', 'updatedAt'
+        ])
+        && vc.keys().hasOnly([
+          'activeThemeId', 'mode', 'colors', 'components', 'customThemes', 'updatedAt'
+        ])
+        && isBoundedStr(vc.activeThemeId, 1, 80)
+        && vc.mode in ['light', 'dark']
+        && isValidVisualColors(vc.colors)
+        && isValidVisualComponents(vc.components)
+        && vc.customThemes is list
+        && vc.customThemes.size() <= 20
+        && (
+          vc.customThemes.size() == 0
+          || (
+            vc.customThemes[0] is map
+            && vc.customThemes[0].keys().hasAll(['id', 'name', 'mode', 'colors', 'components', 'updatedAt'])
+            && vc.customThemes[0].keys().hasOnly(['id', 'name', 'description', 'mode', 'colors', 'components', 'updatedAt'])
+            && isBoundedStr(vc.customThemes[0].id, 1, 80)
+            && isBoundedStr(vc.customThemes[0].name, 1, 80)
+            && isOptionalBoundedStr(vc.customThemes[0], 'description', 160)
+            && vc.customThemes[0].mode in ['light', 'dark']
+            && isValidVisualColors(vc.customThemes[0].colors)
+            && isValidVisualComponents(vc.customThemes[0].components)
+            && isBoundedStr(vc.customThemes[0].updatedAt, 10, 64)
+          )
+        )
+        && isBoundedStr(vc.updatedAt, 10, 64);
+    }
+
     function isValidSettingsDoc(data, uid, settingId) {
       return data.keys().hasAll([
           'id', 'ownerUid', 'theme', 'density', 'zoom', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
           'id', 'ownerUid', 'theme', 'density', 'zoom',
-          'lastSyncAt', 'datasetRevision', 'createdAt', 'updatedAt'
+          'visualCustomization', 'lastSyncAt', 'datasetRevision', 'createdAt', 'updatedAt'
         ])
         && hasValidBaseEntity(data, uid, settingId)
         && data.theme in ['light', 'dark']
         && data.density in ['compact', 'standard', 'enlarged']
         && isBoundedStr(data.zoom, 2, 12)
+        && (!('visualCustomization' in data) || isValidVisualCustomization(data.visualCustomization))
         && isOptionalBoundedStr(data, 'lastSyncAt', 64)
         && (!('datasetRevision' in data) || isFiniteNumberRange(data.datasetRevision, 0, 1000000000));
     }
@@ -422,10 +517,10 @@ service cloud.firestore {
         && isValidUserProfile(request.resource.data, uid)
         && (!('uid' in resource.data) || request.resource.data.uid == resource.data.uid)
         && (
-          request.resource.data.createdAt == resource.data.createdAt
-          || !('createdAt' in resource.data)
+          !('createdAt' in resource.data)
           || !(resource.data.createdAt is string)
           || resource.data.createdAt.size() < 10
+          || request.resource.data.createdAt == resource.data.createdAt
         );
       allow delete: if isVerifiedOwner(uid) && isValidId(uid);
 

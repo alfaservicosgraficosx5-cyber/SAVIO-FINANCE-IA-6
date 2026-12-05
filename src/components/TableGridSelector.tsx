@@ -12,7 +12,7 @@ export default function TableGridSelector({ variant = 'compact' }: TableGridSele
     <div
       role="radiogroup"
       aria-label="Grade das tabelas"
-      className="inline-flex flex-wrap items-center gap-0.5 rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-800 p-1"
+      className="inline-flex flex-wrap items-center gap-0.5 rounded-[var(--sf-card-radius)] border border-[var(--sf-border)] bg-[var(--sf-surface-muted)] p-1"
     >
       {TABLE_GRID_OPTIONS.map((opt) => {
         const active = mode === opt.value;
@@ -24,10 +24,10 @@ export default function TableGridSelector({ variant = 'compact' }: TableGridSele
             aria-checked={active}
             title={opt.hint}
             onClick={() => setMode(opt.value)}
-            className={`min-h-9 rounded-lg px-2.5 text-xs font-semibold cursor-pointer whitespace-nowrap transition-colors ${
+            className={`min-h-9 rounded-[var(--sf-btn-radius)] px-2.5 text-xs font-semibold cursor-pointer whitespace-nowrap transition-colors ${
               active
-                ? 'bg-[#061E3E] text-white dark:bg-[#059669]'
-                : 'text-[#64748B] dark:text-slate-300 hover:text-[#0F172A] dark:hover:text-white'
+                ? 'bg-[var(--sf-button-bg)] text-[var(--sf-button-text)]'
+                : 'text-[var(--sf-muted)] hover:text-[var(--sf-text)]'
             } ${variant === 'full' ? 'px-3' : ''}`}
           >
             {opt.label}

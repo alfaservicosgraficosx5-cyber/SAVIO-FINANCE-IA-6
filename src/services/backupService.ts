@@ -19,10 +19,13 @@ import { todayLocal } from '../utils/dateUtils';
 import { generateEntityId } from '../domain/common/id';
 import { cents, fromCents, getTransactionAmountCents, toCents } from '../domain/money/money';
 
+import type { UserVisualCustomizationState } from '../utils/visualTheme';
+
 export interface AppSettingsSnapshot {
   theme: 'light' | 'dark';
   density: 'compact' | 'standard' | 'enlarged';
   zoom: string;
+  visualCustomization?: UserVisualCustomizationState;
 }
 
 export interface AppDataset {

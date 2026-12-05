@@ -158,6 +158,7 @@ import { DocumentsView } from './components/DocumentsView';
 import { AiAssistantView } from './components/AiAssistantView';
 import { ReportsView } from './components/ReportsView';
 import { SettingsView } from './components/SettingsView';
+import { DesignCustomizerDrawer } from './components/DesignCustomizerDrawer';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { InvestmentDashboard } from './components/investments/InvestmentDashboard';
 import { SalaryView } from './components/salary/SalaryView';
@@ -207,11 +208,24 @@ import {
   pushDatasetToFirestore,
   reconcileCloudAndLocalOnLogin,
   resolveSyncConflict,
+  saveUserVisualSettingsToFirestore,
+  subscribeUserCloudSettings,
   subscribeUserCloudTransactions,
   type ConflictResolutionStrategy,
   type SyncConflictState,
   type SyncStatus,
 } from './services/cloudSyncService';
+import {
+  applyVisualThemeToDocument,
+  clearUserVisualCustomizationCache,
+  createDefaultVisualState,
+  DEFAULT_DARK_THEME_ID,
+  DEFAULT_LIGHT_THEME_ID,
+  getPredefinedThemeById,
+  readUserVisualCustomization,
+  saveUserVisualCustomization,
+  type UserVisualCustomizationState,
+} from './utils/visualTheme';
 import {
   createCloudBackupSnapshot,
   listCloudBackups,
@@ -308,6 +322,7 @@ export default function App() {
   const [feedbackBanner, setFeedbackBanner] = useState<string | null>(null);
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
   const [isCloudSheetModalOpen, setIsCloudSheetModalOpen] = useState(false);
+  const [designDrawerOpen, setDesignDrawerOpen] = useState(false);
   const [linkedSpreadsheetId, setLinkedSpreadsheetId] = useState<string>(() => {
     try {
       return localStorage.getItem('finance_ia_linked_spreadsheet_id') || '';
@@ -484,6 +499,13 @@ export default function App() {
     return saved === 'dark' ? 'dark' : 'light';
   });
 
+  const [visualThemeState, setVisualThemeState] = useState<UserVisualCustomizationState>(() =>
+    readUserVisualCustomization(null, theme)
+  );
+  const visualThemeUpdatedAtRef = useRef(visualThemeState.updatedAt);
+  visualThemeUpdatedAtRef.current = visualThemeState.updatedAt;
+  const lastVisualUidRef = useRef<string | null | undefined>(undefined);
+
   const [density, setDensity] = useState<'compact' | 'standard' | 'enlarged'>(() => {
     const saved = readStringSafe(STORAGE_KEYS.density, 'standard');
     return saved === 'compact' || saved === 'enlarged' ? saved : 'standard';
@@ -503,6 +525,98 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
+    applyVisualThemeToDocument(visualThemeState, false);
+  }, []);
+
+  useEffect(() => {
+    const uid = currentUser?.uid ?? null;
+    if (lastVisualUidRef.current === uid) return;
+    lastVisualUidRef.current = uid;
+    const loaded = readUserVisualCustomization(uid, uid ? 'light' : theme);
+    setVisualThemeState(loaded);
+    applyVisualThemeToDocument(loaded, true);
+    setTheme(loaded.mode);
+  }, [currentUser?.uid]);
+
+  const handleChangeThemeMode = useCallback(
+    (nextMode: 'light' | 'dark') => {
+      setTheme(nextMode);
+      setVisualThemeState((prev) => {
+        const matchingCustom = prev.customThemes.find(
+          (t) => t.id === prev.activeThemeId && t.mode === nextMode
+        );
+        const targetPreset =
+          matchingCustom ||
+          getPredefinedThemeById(
+            nextMode === 'dark' ? DEFAULT_DARK_THEME_ID : DEFAULT_LIGHT_THEME_ID
+          );
+        const nextState: UserVisualCustomizationState = {
+          activeThemeId: targetPreset.id,
+          mode: targetPreset.mode,
+          colors: { ...targetPreset.colors },
+          components: { ...targetPreset.components },
+          customThemes: prev.customThemes,
+          updatedAt: new Date().toISOString(),
+        };
+        const saved = saveUserVisualCustomization(nextState, currentUser?.uid);
+        applyVisualThemeToDocument(saved, true);
+        return saved;
+      });
+    },
+    [currentUser?.uid]
+  );
+
+  const handlePreviewVisualTheme = useCallback(
+    (draft: UserVisualCustomizationState) => {
+      applyVisualThemeToDocument(draft, true);
+      setTheme(draft.mode);
+    },
+    []
+  );
+
+  const handleCancelVisualPreview = useCallback(() => {
+    applyVisualThemeToDocument(visualThemeState, true);
+    setTheme(visualThemeState.mode);
+  }, [visualThemeState]);
+
+  const handleSaveVisualTheme = useCallback(
+    async (
+      nextState: UserVisualCustomizationState
+    ): Promise<{ ok: boolean; syncedCloud?: boolean; error?: string }> => {
+      const saved = saveUserVisualCustomization(
+        {
+          ...nextState,
+          updatedAt: new Date().toISOString(),
+        },
+        currentUser?.uid
+      );
+      setVisualThemeState(saved);
+      setTheme(saved.mode);
+      applyVisualThemeToDocument(saved, true);
+
+      if (currentUser && currentUser.emailVerified && navigator.onLine) {
+        const cloudRes = await saveUserVisualSettingsToFirestore({
+          user: currentUser,
+          settings: {
+            theme: saved.mode,
+            density,
+            zoom,
+            visualCustomization: saved,
+          },
+        });
+        if (cloudRes.ok) {
+          if (cloudRes.syncedAt) setLastSyncedAt(cloudRes.syncedAt);
+          return { ok: true, syncedCloud: true };
+        }
+        return { ok: true, syncedCloud: false, error: cloudRes.error };
+      }
+
+      return { ok: true, syncedCloud: false };
+    },
+    [currentUser, density, zoom]
+  );
+
+  useEffect(() => {
     writeStringSafe(STORAGE_KEYS.density, density);
     document.documentElement.setAttribute('data-density', density);
   }, [density]);
@@ -514,7 +628,11 @@ export default function App() {
 
   useEffect(() => {
     writeStringSafe(STORAGE_KEYS.zoom, zoom);
-    document.documentElement.style.fontSize = zoom;
+    const parsedPct = Number.parseFloat(zoom);
+    const zoomScale = Number.isFinite(parsedPct)
+      ? Math.min(1.5, Math.max(0.75, parsedPct / 100))
+      : 1;
+    document.documentElement.style.setProperty('--sf-zoom-scale', String(zoomScale));
   }, [zoom]);
 
   const [reversalTarget, setReversalTarget] = useState<Transaction | null>(null);
@@ -1009,7 +1127,7 @@ export default function App() {
         salaries: salaryData,
         budgets,
         categoryRules,
-        settings: { theme, density, zoom },
+        settings: { theme, density, zoom, visualCustomization: visualThemeState },
       },
       reason,
       currentUser?.uid
@@ -1034,7 +1152,7 @@ export default function App() {
       salaries: salaryData,
       budgets,
       categoryRules,
-      settings: { theme, density, zoom },
+      settings: { theme, density, zoom, visualCustomization: visualThemeState },
     }),
     [
       accounts,
@@ -1050,6 +1168,7 @@ export default function App() {
       theme,
       density,
       zoom,
+      visualThemeState,
     ]
   );
 
@@ -1073,9 +1192,18 @@ export default function App() {
         if (nextData.settings.theme) setTheme(nextData.settings.theme);
         if (nextData.settings.density) setDensity(nextData.settings.density);
         if (nextData.settings.zoom) setZoom(nextData.settings.zoom);
+        if (nextData.settings.visualCustomization) {
+          const savedVisual = saveUserVisualCustomization(
+            nextData.settings.visualCustomization,
+            currentUser?.uid
+          );
+          setVisualThemeState(savedVisual);
+          applyVisualThemeToDocument(savedVisual, true);
+          setTheme(savedVisual.mode);
+        }
       }
     },
-    []
+    [currentUser?.uid]
   );
 
   const refreshCloudBackupsList = useCallback(async (uid: string) => {
@@ -1192,6 +1320,34 @@ export default function App() {
     return unsub;
   }, [currentUser, syncConflict]);
 
+  // Listen to Firestore remote visual preferences for cross-device sync
+  useEffect(() => {
+    if (!currentUser || !currentUser.emailVerified) return;
+    const unsub = subscribeUserCloudSettings(
+      currentUser.uid,
+      (remoteSettings) => {
+        if (!remoteSettings.visualCustomization) return;
+        const remoteTs = remoteSettings.visualCustomization.updatedAt || '';
+        const localTs = visualThemeUpdatedAtRef.current || '';
+        if (remoteTs > localTs) {
+          const saved = saveUserVisualCustomization(
+            remoteSettings.visualCustomization,
+            currentUser.uid
+          );
+          setVisualThemeState(saved);
+          applyVisualThemeToDocument(saved, true);
+          setTheme(saved.mode);
+          if (remoteSettings.density) setDensity(remoteSettings.density);
+          if (remoteSettings.zoom) setZoom(remoteSettings.zoom);
+        }
+      },
+      () => {
+        // non-fatal listener error while offline/unverified
+      }
+    );
+    return unsub;
+  }, [currentUser]);
+
   // Auto-sync debounced on dataset changes after initial reconciliation
   useEffect(() => {
     if (!currentUser) return;
@@ -1246,14 +1402,37 @@ export default function App() {
   }, [currentUser, currentFullDataset, syncConflict]);
 
   // Reconnect flush for queued offline changes
+  const offlineAutoRetryUidRef = useRef<string | null>(null);
+
   useEffect(() => {
-    if (!currentUser) return;
+    if (!currentUser) {
+      offlineAutoRetryUidRef.current = null;
+      return;
+    }
     const handleOnline = () => {
+      offlineAutoRetryUidRef.current = null;
       void runCloudReconciliation(currentUser);
     };
     window.addEventListener('online', handleOnline);
     return () => window.removeEventListener('online', handleOnline);
   }, [currentUser, runCloudReconciliation]);
+
+  useEffect(() => {
+    if (!currentUser) return;
+    if (syncStatus !== 'PENDING_OFFLINE') return;
+    if (cloudHydratedForUidRef.current === currentUser.uid) return;
+    if (offlineAutoRetryUidRef.current === currentUser.uid) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+
+    offlineAutoRetryUidRef.current = currentUser.uid;
+    const retryTimer = window.setTimeout(() => {
+      if (cloudHydratedForUidRef.current !== currentUser.uid) {
+        void runCloudReconciliation(currentUser);
+      }
+    }, 6000);
+
+    return () => window.clearTimeout(retryTimer);
+  }, [currentUser, syncStatus, runCloudReconciliation]);
 
   const handleSaveTransaction = (txData: Omit<Transaction, 'id'>, editId?: string) => {
     const amountCents = getTransactionAmountCents(txData);
@@ -2626,7 +2805,7 @@ export default function App() {
       salaries: salaryData,
       budgets,
       categoryRules,
-      settings: { theme, density, zoom },
+      settings: { theme, density, zoom, visualCustomization: visualThemeState },
     };
 
     try {
@@ -2665,6 +2844,15 @@ export default function App() {
         if (next.settings.theme) setTheme(next.settings.theme);
         if (next.settings.density) setDensity(next.settings.density);
         if (next.settings.zoom) setZoom(next.settings.zoom);
+        if (next.settings.visualCustomization) {
+          const savedVisual = saveUserVisualCustomization(
+            next.settings.visualCustomization,
+            currentUser?.uid
+          );
+          setVisualThemeState(savedVisual);
+          applyVisualThemeToDocument(savedVisual, true);
+          setTheme(savedVisual.mode);
+        }
       }
 
       setFeedbackBanner(
@@ -2709,6 +2897,15 @@ export default function App() {
       if (snapData.settings.theme) setTheme(snapData.settings.theme);
       if (snapData.settings.density) setDensity(snapData.settings.density);
       if (snapData.settings.zoom) setZoom(snapData.settings.zoom);
+      if (snapData.settings.visualCustomization) {
+        const savedVisual = saveUserVisualCustomization(
+          snapData.settings.visualCustomization,
+          currentUser?.uid
+        );
+        setVisualThemeState(savedVisual);
+        applyVisualThemeToDocument(savedVisual, true);
+        setTheme(savedVisual.mode);
+      }
     }
     setFeedbackBanner('Snapshot anterior restaurado com sucesso!');
     setTimeout(() => setFeedbackBanner(null), 5000);
@@ -2885,6 +3082,11 @@ export default function App() {
   const handleClearLocalWorkspace = () => {
     const res = handlePrepareFreshDeviceOnAuth();
     if (!res.ok) return;
+    clearUserVisualCustomizationCache(currentUser?.uid);
+    const resetVisual = createDefaultVisualState('light');
+    setVisualThemeState(resetVisual);
+    applyVisualThemeToDocument(resetVisual, true);
+    setTheme('light');
     setFeedbackBanner('Cache local limpo após backup. Seus dados na nuvem permanecem intactos.');
     setTimeout(() => setFeedbackBanner(null), 5000);
   };
@@ -2909,13 +3111,19 @@ export default function App() {
 
   const handleDeleteUserAccount = async (): Promise<{ ok: boolean; error?: string }> => {
     if (!currentUser) return { ok: false, error: 'Nenhum usuário autenticado.' };
+    const deletedUid = currentUser.uid;
     try {
-      await purgeUserCloudData(currentUser.uid);
+      await purgeUserCloudData(deletedUid);
       const authRes = await deleteCurrentFirebaseUser();
       if (!authRes.ok) {
         return { ok: false, error: authRes.error };
       }
       clearEntityStoragePreservingBackups();
+      clearUserVisualCustomizationCache(deletedUid);
+      const resetVisual = createDefaultVisualState('light');
+      setVisualThemeState(resetVisual);
+      applyVisualThemeToDocument(resetVisual, true);
+      setTheme('light');
       void fileStorageService.clearAllFiles();
       skipNextAutoSyncRef.current = true;
       setTransactions([]);
@@ -2987,12 +3195,12 @@ export default function App() {
 
   if (!authReady) {
     return (
-      <div className="min-h-dvh bg-[#F8FAFC] dark:bg-[#050B42] grid place-items-center p-6 text-center">
+      <div className="min-h-dvh bg-[var(--sf-background)] text-[var(--sf-text)] grid place-items-center p-6 text-center">
         <div className="space-y-2">
-          <div className="font-display text-xl font-extrabold text-[#0F172A] dark:text-white">
-            Sávio <span className="text-[#059669] dark:text-[#10B981]">Finanças</span>
+          <div className="font-display text-xl font-extrabold text-[var(--sf-text)]">
+            Sávio <span className="text-[var(--sf-positive)]">Finanças</span>
           </div>
-          <p className="text-xs font-medium text-[#64748B] dark:text-slate-400">
+          <p className="text-xs font-medium text-[var(--sf-muted)]">
             Verificando sessão segura e integridade local...
           </p>
         </div>
@@ -3137,7 +3345,7 @@ export default function App() {
         setSidebarOpen,
       }}
     >
-      <div className="flex min-h-dvh bg-[#F8FAFC] dark:bg-[#050B42] text-[#0F172A] dark:text-slate-100 font-sans">
+      <div className="sf-page-root flex min-h-dvh bg-[var(--sf-background)] text-[var(--sf-text)] font-sans">
         {/* Sidebar hidden on mobile and collapsible on PC */}
         <div className={sidebarOpen ? 'hidden md:flex' : 'hidden'}>
           <Sidebar
@@ -3159,7 +3367,7 @@ export default function App() {
             periodOptions={periodOptions}
             onOpenNewTransaction={() => openNewModalForEntity(scope === 'CNPJ' ? 'CNPJ' : 'CPF')}
             theme={theme}
-            onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+            onToggleTheme={() => handleChangeThemeMode(theme === 'dark' ? 'light' : 'dark')}
             boletos={boletos}
             accounts={derivedAccounts}
             onNavigate={handleNavigate}
@@ -3170,6 +3378,7 @@ export default function App() {
             hideValues={hideValues}
             onToggleHideValues={toggleHideValues}
             onOpenMobileMenu={() => setMobileMenuOpen(true)}
+            onOpenDesignCustomizer={() => setDesignDrawerOpen(true)}
           />
 
           <main className="p-4 pb-24 sm:p-8 sm:pb-24 md:pb-8 max-w-[1600px] w-full mx-auto flex-1">
@@ -3551,7 +3760,7 @@ export default function App() {
                 salaries: salaryData,
                 budgets,
                 categoryRules,
-                settings: { theme, density, zoom },
+                settings: { theme, density, zoom, visualCustomization: visualThemeState },
               }}
               transactions={transactions}
               boletos={boletos}
@@ -3561,7 +3770,12 @@ export default function App() {
               onRestoreSnapshot={handleRestoreSnapshot}
               onResetData={handleResetData}
               theme={theme}
-              setTheme={setTheme}
+              setTheme={handleChangeThemeMode}
+              visualThemeState={visualThemeState}
+              onPreviewVisualTheme={handlePreviewVisualTheme}
+              onSaveVisualTheme={handleSaveVisualTheme}
+              onCancelVisualPreview={handleCancelVisualPreview}
+              onOpenDesignDrawer={() => setDesignDrawerOpen(true)}
               density={density}
               setDensity={setDensity}
               zoom={zoom}
@@ -3604,9 +3818,20 @@ export default function App() {
         moreOpen={mobileMenuOpen}
         onMoreOpenChange={setMobileMenuOpen}
         theme={theme}
-        onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+        onToggleTheme={() => handleChangeThemeMode(theme === 'dark' ? 'light' : 'dark')}
         onOpenShare={() => setShareSheetOpen(true)}
         onOpenCloudSheet={() => setIsCloudSheetModalOpen(true)}
+        onOpenDesignCustomizer={() => setDesignDrawerOpen(true)}
+      />
+
+      <DesignCustomizerDrawer
+        open={designDrawerOpen}
+        onClose={() => setDesignDrawerOpen(false)}
+        savedState={visualThemeState}
+        userUid={currentUser?.uid}
+        onPreviewTheme={handlePreviewVisualTheme}
+        onSaveTheme={handleSaveVisualTheme}
+        onCancelPreview={handleCancelVisualPreview}
       />
 
       <OfflineIndicator
@@ -3636,14 +3861,14 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-[calc(84px+env(safe-area-inset-bottom))] md:bottom-5 right-4 left-4 md:left-auto z-50 md:max-w-md bg-[#061E3E] dark:bg-[#11185A] text-white rounded-xl shadow-lg border border-white/15 px-4 py-3 flex items-center justify-between gap-3"
+          className="fixed bottom-[calc(84px+env(safe-area-inset-bottom))] md:bottom-5 right-4 left-4 md:left-auto z-50 md:max-w-md bg-[var(--sf-primary,#061E3E)] dark:bg-[var(--background-elevated,#17245F)] text-white rounded-xl shadow-lg border border-[var(--border-highlight,rgba(255,255,255,0.2))] px-4 py-3 flex items-center justify-between gap-3"
         >
           <span className="text-xs sm:text-sm font-medium truncate">{pendingUndo.label}</span>
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={executeUndo}
-              className="px-3 min-h-9 rounded-xl bg-[#059669] hover:bg-[#059669]/90 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+              className="px-3 min-h-9 rounded-xl bg-[var(--sf-button-bg,#059669)] hover:bg-[var(--sf-button-hover,#047857)] text-[var(--sf-button-text,#FFFFFF)] text-xs font-bold flex items-center gap-1 cursor-pointer"
             >
               <RotateCcw size={13} /> Desfazer
             </button>

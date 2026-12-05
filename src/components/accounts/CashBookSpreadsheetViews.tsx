@@ -467,16 +467,23 @@ export const CashBookSpreadsheetViews: React.FC<CashBookSpreadsheetViewsProps> =
         <div className="h-52 w-full">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={chartData} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" strokeOpacity={0.2} />
-              <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-              <YAxis tick={{ fontSize: 11 }} hide={hideValues} />
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--border-default, #303D78)" />
+              <XAxis dataKey="label" tick={{ fill: 'var(--text-secondary, #B8C4E3)', fontSize: 11 }} />
+              <YAxis tick={{ fill: 'var(--text-secondary, #B8C4E3)', fontSize: 11 }} hide={hideValues} />
               <Tooltip
+                contentStyle={{
+                  backgroundColor: 'var(--background-elevated, #17245F)',
+                  borderColor: 'var(--border-highlight, #46558F)',
+                  borderRadius: '0.75rem',
+                  color: 'var(--text-primary, #FFFFFF)',
+                  fontSize: '12px',
+                }}
                 formatter={(value: unknown) =>
                   hideValues ? '••••' : formatarValor(Number(value) || 0, false)
                 }
               />
-              <Bar dataKey="Entradas" fill="#10B981" radius={[4, 4, 0, 0]} />
-              <Bar dataKey="Saídas" fill="#EF4444" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="Entradas" fill="var(--color-success, #10B981)" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="Saídas" fill="var(--color-danger, #F87171)" radius={[4, 4, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </div>

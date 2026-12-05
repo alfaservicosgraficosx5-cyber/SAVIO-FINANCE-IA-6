@@ -71,7 +71,7 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
       <button
         type="button"
         onClick={install}
-        className="flex items-center gap-1.5 rounded-xl bg-[#059669] hover:bg-emerald-700 text-white px-3 min-h-10 text-xs font-bold transition cursor-pointer shrink-0"
+        className="flex items-center gap-1.5 rounded-[var(--sf-btn-radius)] bg-[var(--sf-button-bg)] hover:bg-[var(--sf-button-hover)] text-[var(--sf-button-text)] px-3 min-h-10 text-xs font-bold transition cursor-pointer shrink-0"
         title="Instalar Sávio Finanças como aplicativo"
       >
         <Download size={15} />
@@ -86,9 +86,9 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
         <button
           type="button"
           onClick={() => setShowIOSGuide(true)}
-          className="flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 px-3 min-h-10 text-xs font-semibold cursor-pointer shrink-0"
+          className="flex items-center gap-1.5 rounded-[var(--sf-btn-radius)] border border-[var(--sf-border)] bg-[var(--sf-surface-muted)] hover:border-[var(--sf-border-hover)] text-[var(--sf-text)] px-3 min-h-10 text-xs font-semibold cursor-pointer shrink-0"
         >
-          <Smartphone size={15} className="text-emerald-600" />
+          <Smartphone size={15} className="text-[var(--sf-icon)]" />
           <span>{compact ? 'App iOS' : 'Instalar no iPhone'}</span>
         </button>
 
@@ -98,7 +98,7 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
           title="Instalar no iPhone / iPad"
           subtitle="Acesso rápido na tela inicial com funcionamento offline"
         >
-          <ol className="space-y-3 text-sm text-slate-700 dark:text-slate-200 list-decimal pl-5">
+          <ol className="space-y-3 text-sm text-[var(--sf-text)] list-decimal pl-5">
             <li>
               Toque no botão <strong>Compartilhar</strong> na barra inferior do Safari.
             </li>
@@ -113,7 +113,7 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
           <button
             type="button"
             onClick={() => setShowIOSGuide(false)}
-            className="w-full min-h-11 rounded-xl bg-[#061E3E] hover:bg-[#0F172A] dark:bg-[#059669] dark:hover:bg-emerald-700 text-white text-sm font-bold cursor-pointer"
+            className="sf-btn-primary w-full px-4 text-sm cursor-pointer"
           >
             Entendi
           </button>

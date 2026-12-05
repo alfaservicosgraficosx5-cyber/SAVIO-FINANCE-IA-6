@@ -396,11 +396,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="lg:col-span-2 sf-hero-card text-white p-3.5 sm:p-5 flex flex-col justify-between gap-2.5 sm:gap-3.5 min-w-0">
           {/* Kicker row */}
           <div className="flex items-center justify-between gap-2 min-w-0">
-            <span className="font-sans text-xs font-semibold text-emerald-300 tracking-wide flex items-center gap-1.5 truncate">
-              <Wallet size={14} strokeWidth={1.75} className="shrink-0" />
+            <span className="font-sans text-xs font-semibold text-white tracking-wide flex items-center gap-1.5 truncate">
+              <Wallet size={14} strokeWidth={1.75} className="shrink-0 text-white" />
               Saldo total nas contas
             </span>
-            <span className="font-sans text-[11px] text-white/75 shrink-0">
+            <span className="font-sans text-[11px] font-medium text-white shrink-0">
               {scopedAccounts.length} conta{scopedAccounts.length !== 1 ? 's' : ''} vinculada
               {scopedAccounts.length !== 1 ? 's' : ''}
             </span>
@@ -413,17 +413,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <div className="font-display text-lg sm:text-2xl font-extrabold text-white tracking-tight">
                   Nenhuma conta cadastrada
                 </div>
-                <p className="font-sans text-[11px] sm:text-xs text-white/80 mt-0.5">
+                <p className="font-sans text-[11px] sm:text-xs text-white mt-0.5">
                   Cadastre sua primeira conta para acompanhar saldos.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => onNavigate('accounts')}
-                className="px-3 sm:px-3.5 min-h-10 bg-white/12 hover:bg-white/20 text-white rounded-xl text-xs font-semibold border border-white/15 transition-colors inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                className="px-3 sm:px-3.5 min-h-10 bg-white/12 hover:bg-white/20 text-white rounded-xl text-xs font-semibold border border-white/20 transition-colors inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
               >
                 <span>Ver contas</span>
-                <ChevronRight size={14} strokeWidth={2} />
+                <ChevronRight size={14} strokeWidth={2} className="text-white" />
               </button>
             </div>
           ) : (
@@ -434,19 +434,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigate('accounts')}
-                className="px-3 sm:px-3.5 min-h-10 bg-white/12 hover:bg-white/20 text-white rounded-xl text-xs font-semibold border border-white/15 transition-colors inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                className="px-3 sm:px-3.5 min-h-10 bg-white/12 hover:bg-white/20 text-white rounded-xl text-xs font-semibold border border-white/20 transition-colors inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
               >
                 <span>Ver contas</span>
-                <ChevronRight size={14} strokeWidth={2} />
+                <ChevronRight size={14} strokeWidth={2} className="text-white" />
               </button>
             </div>
           )}
 
           {/* Compact Bottom Line: Saldo livre estimado */}
           {scopedAccounts.length > 0 && (
-            <div className="pt-2 border-t border-white/12 flex items-center justify-between gap-2 text-xs min-w-0">
-              <span className="font-sans text-white/75 truncate">Saldo livre estimado</span>
-              <span className="font-money text-sm sm:text-base font-bold text-emerald-300 shrink-0">
+            <div className="pt-2 border-t border-white/15 flex items-center justify-between gap-2 text-xs min-w-0">
+              <span className="font-sans font-medium text-white truncate">Saldo livre estimado</span>
+              <span className="font-money text-sm sm:text-base font-bold text-white shrink-0">
                 {formatarValor(estimatedFreeBalance, hideValues)}
               </span>
             </div>

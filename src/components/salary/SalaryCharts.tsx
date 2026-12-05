@@ -33,14 +33,14 @@ interface SalaryChartsProps {
 }
 
 const CHART_COLORS = [
-  '#059669',
-  '#2563eb',
-  '#F5B719',
+  'var(--color-success, #10B981)',
+  'var(--color-info, #60A5FA)',
+  'var(--color-warning, #FBBF24)',
+  'var(--color-purple, #A78BFA)',
+  'var(--color-danger, #F87171)',
   '#0d9488',
-  '#4f46e5',
-  '#e11d48',
+  '#38bdf8',
   '#65a30d',
-  '#7c3aed',
 ];
 
 export const SalaryCharts: React.FC<SalaryChartsProps> = ({
@@ -57,13 +57,13 @@ export const SalaryCharts: React.FC<SalaryChartsProps> = ({
   const [compareYearB, setCompareYearB] = useState<number>(selectedYear);
 
   const isDark = theme === 'dark';
-  const gridStroke = isDark ? '#334155' : '#e2e8f0';
-  const tickColor = isDark ? '#94a3b8' : '#64748b';
+  const gridStroke = 'var(--border-default, #303D78)';
+  const tickColor = 'var(--text-secondary, #B8C4E3)';
   const tooltipStyle = {
-    backgroundColor: isDark ? '#11185A' : '#ffffff',
-    borderColor: isDark ? 'rgba(255,255,255,0.16)' : '#cbd5e1',
+    backgroundColor: 'var(--background-elevated, #17245F)',
+    borderColor: 'var(--border-highlight, #46558F)',
     borderRadius: '0.75rem',
-    color: isDark ? '#f8fafc' : '#172536',
+    color: 'var(--text-primary, #FFFFFF)',
     fontSize: '12px',
   };
 
@@ -149,10 +149,10 @@ export const SalaryCharts: React.FC<SalaryChartsProps> = ({
                     String(name || ''),
                   ]}
                 />
-                <Legend wrapperStyle={{ fontSize: '12px' }} />
-                <Bar dataKey="recurring" name="Renda recorrente" stackId="a" fill="#059669" radius={[0, 0, 0, 0]} />
-                <Bar dataKey="extraordinary" name="13º, Férias e Extras" stackId="a" fill="#2563eb" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="expected" name="Previsto" fill="#94a3b8" radius={[4, 4, 0, 0]} />
+                <Legend wrapperStyle={{ fontSize: '12px', color: 'var(--text-secondary)' }} />
+                <Bar dataKey="recurring" name="Renda recorrente" stackId="a" fill="var(--color-success, #10B981)" radius={[0, 0, 0, 0]} />
+                <Bar dataKey="extraordinary" name="13º, Férias e Extras" stackId="a" fill="var(--color-info, #60A5FA)" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="expected" name="Previsto" fill="var(--text-muted, #8492B9)" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -191,7 +191,7 @@ export const SalaryCharts: React.FC<SalaryChartsProps> = ({
                     'Total recebido',
                   ]}
                 />
-                <Bar dataKey="total" name="Total anual recebido" fill={isDark ? '#38bdf8' : '#061E3E'} radius={[6, 6, 0, 0]} />
+                <Bar dataKey="total" name="Total anual recebido" fill={isDark ? 'var(--color-info, #60A5FA)' : 'var(--sf-primary, #061E3E)'} radius={[6, 6, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -294,7 +294,7 @@ export const SalaryCharts: React.FC<SalaryChartsProps> = ({
                   type="monotone"
                   dataKey="variationPct"
                   name="Variação mensal (%)"
-                  stroke="#F5B719"
+                  stroke="var(--color-warning, #FBBF24)"
                   strokeWidth={2.5}
                   connectNulls={false}
                   dot={{ r: 3 }}
@@ -319,7 +319,7 @@ export const SalaryCharts: React.FC<SalaryChartsProps> = ({
                 aria-label="Ano base para comparação"
                 value={compareYearA}
                 onChange={(e) => setCompareYearA(Number(e.target.value))}
-                className="min-h-9 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-semibold"
+                className="min-h-9 px-2.5 py-1 rounded-lg border border-[var(--border-default)] bg-[var(--background-input)] text-[var(--text-primary)] font-semibold"
               >
                 {availableYears.map((yr) => (
                   <option key={`a-${yr}`} value={yr}>
@@ -327,12 +327,12 @@ export const SalaryCharts: React.FC<SalaryChartsProps> = ({
                   </option>
                 ))}
               </select>
-              <span className="text-slate-400">×</span>
+              <span className="text-[var(--text-muted)]">×</span>
               <select
                 aria-label="Ano comparado"
                 value={compareYearB}
                 onChange={(e) => setCompareYearB(Number(e.target.value))}
-                className="min-h-9 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-semibold"
+                className="min-h-9 px-2.5 py-1 rounded-lg border border-[var(--border-default)] bg-[var(--background-input)] text-[var(--text-primary)] font-semibold"
               >
                 {availableYears.map((yr) => (
                   <option key={`b-${yr}`} value={yr}>
@@ -374,19 +374,19 @@ export const SalaryCharts: React.FC<SalaryChartsProps> = ({
                     String(name || ''),
                   ]}
                 />
-                <Legend wrapperStyle={{ fontSize: '12px' }} />
+                <Legend wrapperStyle={{ fontSize: '12px', color: 'var(--text-secondary)' }} />
                 <Line
                   type="monotone"
                   dataKey="yearAValue"
                   name={String(compareYearA)}
-                  stroke="#64748b"
+                  stroke="var(--text-muted, #8492B9)"
                   strokeWidth={2}
                 />
                 <Line
                   type="monotone"
                   dataKey="yearBValue"
                   name={String(compareYearB)}
-                  stroke="#059669"
+                  stroke="var(--color-success, #10B981)"
                   strokeWidth={2.5}
                 />
               </LineChart>

@@ -65,40 +65,40 @@ export const InstitutionSelectorDrawer: React.FC<InstitutionSelectorDrawerProps>
   ];
 
   return (
-    <div className="rounded-xl border border-[#E2E8F0] dark:border-white/15 bg-white dark:bg-[#0D134D] overflow-hidden">
+    <div className="rounded-xl border border-[var(--border-default)] bg-[var(--background-card)] overflow-hidden">
       <button
         type="button"
         onClick={() => setIsOpen((prev) => !prev)}
         aria-expanded={isOpen}
-        className="w-full min-h-12 px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-slate-50/80 dark:hover:bg-white/5 transition-colors cursor-pointer"
+        className="w-full min-h-12 px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-[var(--background-elevated)] transition-colors cursor-pointer"
       >
         <div className="flex items-center gap-2.5 min-w-0">
-          <span className="w-8 h-8 rounded-[10px] bg-[#ECFDF5] dark:bg-emerald-950/60 text-[#059669] dark:text-[#10B981] inline-flex items-center justify-center shrink-0">
+          <span className="w-8 h-8 rounded-[10px] bg-[var(--sf-icon-bg)] text-[var(--icon-primary)] inline-flex items-center justify-center shrink-0">
             <Landmark size={16} strokeWidth={1.9} />
           </span>
           <div className="min-w-0">
-            <div className="font-display text-xs sm:text-sm font-bold text-[#0F172A] dark:text-white truncate">
+            <div className="font-display text-xs sm:text-sm font-bold text-[var(--text-primary)] truncate">
               {title}
             </div>
-            <div className="text-[11px] text-[#64748B] dark:text-slate-400 truncate">
+            <div className="text-[11px] text-[var(--text-secondary)] truncate">
               {counts.total} bancos, carteiras e cooperativas offline
             </div>
           </div>
         </div>
 
-        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#64748B] dark:text-slate-300 shrink-0">
+        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] shrink-0">
           <span className="hidden sm:inline">{isOpen ? 'Recolher' : 'Expandir'}</span>
           {isOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
         </span>
       </button>
 
       {isOpen && (
-        <div className="p-3 pt-2.5 border-t border-slate-100 dark:border-white/10 space-y-2.5 bg-[#F8FAFC]/70 dark:bg-[#090E3F]/60">
+        <div className="p-3 pt-2.5 border-t border-[var(--border-default)] space-y-2.5 bg-[var(--background-elevated)]">
           {/* Search Input */}
           <div className="relative">
             <Search
               size={15}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+              className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] pointer-events-none"
             />
             <input
               type="text"
@@ -106,14 +106,14 @@ export const InstitutionSelectorDrawer: React.FC<InstitutionSelectorDrawerProps>
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Buscar por nome ou código (ex: 99Pay, 748...)"
               aria-label="Buscar instituição por nome ou código"
-              className="w-full min-h-10 pl-9 pr-9 py-2 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#11185A] text-xs sm:text-sm text-[#0F172A] dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#059669]"
+              className="w-full min-h-10 pl-9 pr-9 py-2 rounded-xl border border-[var(--border-default)] bg-[var(--background-input)] text-xs sm:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--border-highlight)]"
             />
             {searchTerm && (
               <button
                 type="button"
                 onClick={() => setSearchTerm('')}
                 aria-label="Limpar busca de instituição"
-                className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
               >
                 <X size={14} />
               </button>
@@ -131,8 +131,8 @@ export const InstitutionSelectorDrawer: React.FC<InstitutionSelectorDrawerProps>
                   onClick={() => setActiveGroup(btn.key)}
                   className={`min-h-8 px-2.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap transition-colors cursor-pointer border ${
                     active
-                      ? 'bg-[#061E3E] text-white border-[#061E3E] dark:bg-[#059669] dark:border-[#059669]'
-                      : 'bg-white dark:bg-[#11185A] text-[#475569] dark:text-slate-300 border-slate-200 dark:border-white/15 hover:border-slate-300'
+                      ? 'bg-[var(--sf-button-bg)] text-[var(--sf-button-text)] border-[var(--sf-button-bg)]'
+                      : 'bg-[var(--background-card)] text-[var(--text-secondary)] border-[var(--border-default)] hover:border-[var(--border-highlight)]'
                   }`}
                 >
                   {btn.label}
@@ -143,7 +143,7 @@ export const InstitutionSelectorDrawer: React.FC<InstitutionSelectorDrawerProps>
 
           {/* 2-Column Mobile Grid (no horizontal overflow) */}
           {filteredItems.length === 0 ? (
-            <div className="py-5 px-3 text-center text-xs text-[#64748B] dark:text-slate-400 bg-white dark:bg-[#11185A] rounded-xl border border-dashed border-slate-200 dark:border-white/15">
+            <div className="py-5 px-3 text-center text-xs text-[var(--text-secondary)] bg-[var(--background-card)] rounded-xl border border-dashed border-[var(--border-default)]">
               Nenhuma instituição encontrada para &quot;{searchTerm}&quot;. Você pode digitar o nome manualmente no campo abaixo.
             </div>
           ) : (
@@ -161,8 +161,8 @@ export const InstitutionSelectorDrawer: React.FC<InstitutionSelectorDrawerProps>
                     onClick={() => onSelect(inst)}
                     className={`min-h-[54px] flex items-center gap-2.5 p-2 rounded-xl border text-left transition-all cursor-pointer overflow-hidden ${
                       isSelected
-                        ? 'border-[#061E3E] bg-white ring-1 ring-[#061E3E] dark:border-[#10B981] dark:bg-emerald-950/40 dark:ring-[#10B981]'
-                        : 'border-[#E2E8F0] dark:border-white/10 bg-white dark:bg-[#11185A] hover:border-[#CBD5E1] dark:hover:border-white/25'
+                        ? 'border-[var(--icon-primary)] bg-[var(--background-selected)] ring-1 ring-[var(--icon-primary)]'
+                        : 'border-[var(--border-default)] bg-[var(--background-card)] hover:border-[var(--border-highlight)]'
                     }`}
                   >
                     <InstitutionAvatar

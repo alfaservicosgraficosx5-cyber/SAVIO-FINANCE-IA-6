@@ -43,6 +43,10 @@ import { OperationType, firestoreDb, handleFirestoreError } from './firebaseClie
 import { db, type CloudSyncQueueRecord } from './indexedDb';
 import { readRawKeySafe, removeRawKeySafe, writeStringSafe } from './storage';
 import type { AuthUserSummary } from './authService';
+import {
+  sanitizeVisualState,
+  serializeVisualStateForCloud,
+} from '../utils/visualTheme';
 
 export type SyncStatus =
   | 'IDLE'
@@ -641,6 +645,32 @@ export function serializeCategoryRuleDoc(
   };
 }
 
+export function serializeSettingsDoc(
+  uid: string,
+  settings: AppSettingsSnapshot,
+  nowIso: string,
+  existingCreatedAt?: string
+): Record<string, unknown> {
+  const rawZoom = clampStr(settings.zoom, 12, '100%');
+  const safeZoom = rawZoom.length >= 2 ? rawZoom : '100%';
+  return {
+    id: 'preferences',
+    ownerUid: uid,
+    theme: settings.theme === 'dark' ? 'dark' : 'light',
+    density:
+      settings.density === 'compact' || settings.density === 'enlarged'
+        ? settings.density
+        : 'standard',
+    zoom: safeZoom,
+    ...(settings.visualCustomization
+      ? { visualCustomization: serializeVisualStateForCloud(settings.visualCustomization) }
+      : {}),
+    lastSyncAt: nowIso,
+    createdAt: validTimestampOrFallback(existingCreatedAt, nowIso),
+    updatedAt: nowIso,
+  };
+}
+
 function stripCloudMeta<T extends Record<string, unknown>>(docData: T): T {
   const { ownerUid: _o, createdAt: _c, updatedAt: _u, ...rest } = docData;
   return rest as T;
@@ -741,13 +771,22 @@ export async function fetchUserCloudDataset(uid: string): Promise<{
   let settings: AppSettingsSnapshot | undefined;
   if (settingsSnap.exists()) {
     const rawSet = settingsSnap.data();
+    const resolvedTheme: 'light' | 'dark' = rawSet.theme === 'dark' ? 'dark' : 'light';
     settings = {
-      theme: rawSet.theme === 'dark' ? 'dark' : 'light',
+      theme: resolvedTheme,
       density:
         rawSet.density === 'compact' || rawSet.density === 'enlarged'
           ? rawSet.density
           : 'standard',
       zoom: typeof rawSet.zoom === 'string' ? rawSet.zoom : '100%',
+      ...(rawSet.visualCustomization && typeof rawSet.visualCustomization === 'object'
+        ? {
+            visualCustomization: sanitizeVisualState(
+              rawSet.visualCustomization,
+              resolvedTheme
+            ),
+          }
+        : {}),
     };
   }
 
@@ -777,6 +816,45 @@ interface BatchWriteOp {
   data?: Record<string, unknown>;
 }
 
+function normalizeForDiff(val: unknown): unknown {
+  if (val === undefined) return undefined;
+  if (val === null || typeof val !== 'object') return val;
+  if (Array.isArray(val)) {
+    return val.map((item) => normalizeForDiff(item));
+  }
+  const obj = val as Record<string, unknown>;
+  const sorted: Record<string, unknown> = {};
+  for (const key of Object.keys(obj).sort()) {
+    const normalized = normalizeForDiff(obj[key]);
+    if (normalized !== undefined) {
+      sorted[key] = normalized;
+    }
+  }
+  return sorted;
+}
+
+export function areSyncedDocsEquivalent(
+  existingDoc: Record<string, unknown> | undefined | null,
+  nextDoc: Record<string, unknown>
+): boolean {
+  if (!existingDoc || typeof existingDoc !== 'object') return false;
+  const IGNORED_VOLATILE_KEYS = new Set(['updatedAt', 'lastSyncAt']);
+
+  const pickComparable = (src: Record<string, unknown>) => {
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(src).sort()) {
+      if (IGNORED_VOLATILE_KEYS.has(key)) continue;
+      const val = src[key];
+      if (val !== undefined) {
+        out[key] = normalizeForDiff(val);
+      }
+    }
+    return out;
+  };
+
+  return JSON.stringify(pickComparable(existingDoc)) === JSON.stringify(pickComparable(nextDoc));
+}
+
 async function commitSingleOp(op: BatchWriteOp): Promise<void> {
   const ref = doc(firestoreDb, ...op.path);
   try {
@@ -786,25 +864,59 @@ async function commitSingleOp(op: BatchWriteOp): Promise<void> {
       await deleteDoc(ref);
     }
   } catch (err) {
+    let effectiveErr: unknown = err;
     if (op.type === 'set' && op.data) {
+      const serverProbe: Record<string, unknown> = {
+        pathIdMatches: op.path[op.path.length - 1] === op.data.id,
+        pathUidMatches: op.path[1] === op.data.ownerUid,
+      };
       try {
         const serverSnap = await getDocFromServer(ref);
         if (serverSnap.exists()) {
-          const serverData = serverSnap.data();
+          const serverData = serverSnap.data() as Record<string, unknown>;
           const serverCreatedAt = serverData?.createdAt;
+          serverProbe.serverExists = true;
+          serverProbe.serverIdMatches = serverData?.id === op.data.id;
+          serverProbe.serverOwnerMatches = serverData?.ownerUid === op.data.ownerUid;
+          serverProbe.serverCreatedAtMatches = serverCreatedAt === op.data.createdAt;
+          serverProbe.serverEquivalent = areSyncedDocsEquivalent(serverData, op.data);
+          serverProbe.serverKeys = Object.keys(serverData).sort();
+
+          const diffKeys: string[] = [];
+          const allKeys = new Set([...Object.keys(serverData), ...Object.keys(op.data)]);
+          for (const k of allKeys) {
+            if (k === 'updatedAt' || k === 'lastSyncAt') continue;
+            if (
+              JSON.stringify(normalizeForDiff(serverData[k])) !==
+              JSON.stringify(normalizeForDiff(op.data[k]))
+            ) {
+              diffKeys.push(k);
+            }
+          }
+          serverProbe.diffKeys = diffKeys;
+
           if (
             typeof serverCreatedAt === 'string' &&
             serverCreatedAt.length >= 10 &&
             serverCreatedAt.length <= 64 &&
             serverCreatedAt !== op.data.createdAt
           ) {
-            await setDoc(ref, { ...op.data, createdAt: serverCreatedAt });
-            return;
+            serverProbe.retriedWithServerCreatedAt = true;
+            try {
+              await setDoc(ref, { ...op.data, createdAt: serverCreatedAt });
+              return;
+            } catch (retryErr) {
+              effectiveErr = retryErr;
+            }
           }
+        } else {
+          serverProbe.serverExists = false;
         }
-      } catch {
-        // Ignore recovery probe error and report original failure below
+      } catch (probeErr) {
+        serverProbe.probeError =
+          probeErr instanceof Error ? probeErr.message : String(probeErr);
       }
+
       const fieldMeta = Object.fromEntries(
         Object.entries(op.data).map(([k, v]) => [
           k,
@@ -815,15 +927,28 @@ async function commitSingleOp(op: BatchWriteOp): Promise<void> {
               : typeof v,
         ])
       );
-      const errObj = err as { code?: string; message?: string };
+      const enumMeta =
+        op.path[2] === 'transactions'
+          ? {
+              entityId: op.data.entityId,
+              direction: op.data.direction,
+              status: op.data.status,
+              origin: op.data.origin,
+              cardEntryKind: op.data.cardEntryKind,
+              operationType: op.data.operationType,
+            }
+          : undefined;
+      const errObj = effectiveErr as { code?: string; message?: string };
       console.error('Firestore write rejected payload shape:', op.path.join('/'), {
         code: errObj?.code || 'unknown',
-        message: errObj?.message || String(err),
+        message: errObj?.message || String(effectiveErr),
         fields: fieldMeta,
+        ...(enumMeta ? { enums: enumMeta } : {}),
+        serverProbe,
       });
     }
     handleFirestoreError(
-      err,
+      effectiveErr,
       op.type === 'delete' ? OperationType.DELETE : OperationType.WRITE,
       op.path.join('/')
     );
@@ -831,6 +956,7 @@ async function commitSingleOp(op: BatchWriteOp): Promise<void> {
 }
 
 async function commitOperationsInChunks(ops: BatchWriteOp[]): Promise<void> {
+  if (ops.length === 0) return;
   for (let i = 0; i < ops.length; i += MAX_BATCH_OPERATIONS) {
     const chunk = ops.slice(i, i + MAX_BATCH_OPERATIONS);
     const batch = writeBatch(firestoreDb);
@@ -861,24 +987,179 @@ async function fetchDocServerFirst(ref: ReturnType<typeof doc>) {
   }
 }
 
-async function collectExistingCreatedAtMap(
+export interface ExistingServerDocEntry {
+  createdAt?: string;
+  data: Record<string, unknown>;
+}
+
+async function collectExistingServerDocsMap(
   uid: string,
   colName: string
-): Promise<Map<string, string>> {
+): Promise<Map<string, ExistingServerDocEntry>> {
   const q = userOwnedSubcollectionQuery(uid, colName);
   try {
     const snap = await getDocsFromServer(q).catch(() => getDocs(q));
-    const map = new Map<string, string>();
+    const map = new Map<string, ExistingServerDocEntry>();
     snap.docs.forEach((d) => {
-      const createdAt = d.data()?.createdAt;
-      if (typeof createdAt === 'string') {
-        map.set(d.id, createdAt);
-      }
+      const data = (d.data() ?? {}) as Record<string, unknown>;
+      const createdAt = typeof data.createdAt === 'string' ? data.createdAt : undefined;
+      map.set(d.id, { createdAt, data });
     });
     return map;
   } catch {
     return new Map();
   }
+}
+
+export interface ExistingCloudStateForDiff {
+  profileDoc?: Record<string, unknown> | null;
+  accounts: Map<string, ExistingServerDocEntry>;
+  transactions: Map<string, ExistingServerDocEntry>;
+  creditCards: Map<string, ExistingServerDocEntry>;
+  boletos: Map<string, ExistingServerDocEntry>;
+  debts: Map<string, ExistingServerDocEntry>;
+  assets: Map<string, ExistingServerDocEntry>;
+  documents: Map<string, ExistingServerDocEntry>;
+  salariesDoc?: Record<string, unknown> | null;
+  budgets: Map<string, ExistingServerDocEntry>;
+  categoryRules: Map<string, ExistingServerDocEntry>;
+  settingsDoc?: Record<string, unknown> | null;
+}
+
+export function buildDatasetSyncOps(params: {
+  user: AuthUserSummary;
+  dataset: AppDataset;
+  nowIso: string;
+  existing: ExistingCloudStateForDiff;
+}): BatchWriteOp[] {
+  const { user, dataset, nowIso, existing } = params;
+  const uid = user.uid;
+  const ops: BatchWriteOp[] = [];
+
+  const profileCreatedAt = validTimestampOrFallback(existing.profileDoc?.createdAt, nowIso);
+  const safeEmail = clampStr(user.email, 254, `${uid}@user.local`);
+  const nextProfileDoc: Record<string, unknown> = {
+    uid,
+    email: safeEmail.length >= 3 ? safeEmail : `${uid}@user.local`.slice(0, 254),
+    ...(user.displayName ? { displayName: clampStr(user.displayName, 120) } : {}),
+    ...(user.photoURL ? { photoURL: clampStr(user.photoURL, 500) } : {}),
+    lastSyncAt: nowIso,
+    createdAt: profileCreatedAt,
+    updatedAt: nowIso,
+  };
+  if (!areSyncedDocsEquivalent(existing.profileDoc, nextProfileDoc)) {
+    ops.push({
+      type: 'set',
+      path: ['users', uid],
+      data: nextProfileDoc,
+    });
+  }
+
+  const enqueueCollectionSync = <T extends { id: string }>(
+    colName: string,
+    items: T[],
+    existingEntries: Map<string, ExistingServerDocEntry>,
+    serializer: (item: T, createdAt?: string) => Record<string, unknown>
+  ) => {
+    const activeById = new Map<string, T>();
+    for (const item of items) {
+      if (!isValidFirestoreDocId(item?.id)) continue;
+      activeById.set(item.id, item);
+    }
+    for (const [id, item] of activeById.entries()) {
+      const serverEntry = existingEntries.get(id);
+      const serialized = serializer(item, serverEntry?.createdAt);
+      if (serverEntry && areSyncedDocsEquivalent(serverEntry.data, serialized)) {
+        continue;
+      }
+      ops.push({
+        type: 'set',
+        path: ['users', uid, colName, id],
+        data: serialized,
+      });
+    }
+    for (const existingId of existingEntries.keys()) {
+      if (!activeById.has(existingId) && isValidFirestoreDocId(existingId)) {
+        ops.push({
+          type: 'delete',
+          path: ['users', uid, colName, existingId],
+        });
+      }
+    }
+  };
+
+  enqueueCollectionSync('accounts', dataset.accounts, existing.accounts, (item, createdAt) =>
+    serializeAccountDoc(uid, item, nowIso, createdAt)
+  );
+  enqueueCollectionSync(
+    'transactions',
+    dataset.transactions,
+    existing.transactions,
+    (item, createdAt) => serializeTransactionDoc(uid, item, nowIso, createdAt)
+  );
+  enqueueCollectionSync(
+    'creditCards',
+    dataset.creditCards,
+    existing.creditCards,
+    (item, createdAt) => serializeCreditCardDoc(uid, item, nowIso, createdAt)
+  );
+  enqueueCollectionSync('boletos', dataset.boletos, existing.boletos, (item, createdAt) =>
+    serializeBoletoDoc(uid, item, nowIso, createdAt)
+  );
+  enqueueCollectionSync('debts', dataset.debts, existing.debts, (item, createdAt) =>
+    serializeDebtDoc(uid, item, nowIso, createdAt)
+  );
+  enqueueCollectionSync('assets', dataset.assets, existing.assets, (item, createdAt) =>
+    serializeAssetDoc(uid, item, nowIso, createdAt)
+  );
+  enqueueCollectionSync(
+    'documents',
+    sanitizeDocumentsForMetadata(dataset.documents),
+    existing.documents,
+    (item, createdAt) => serializeDocumentMetaDoc(uid, item, nowIso, createdAt)
+  );
+  enqueueCollectionSync('budgets', dataset.budgets ?? [], existing.budgets, (item, createdAt) =>
+    serializeBudgetDoc(uid, item, nowIso, createdAt)
+  );
+  enqueueCollectionSync(
+    'categoryRules',
+    dataset.categoryRules ?? [],
+    existing.categoryRules,
+    (item, createdAt) => serializeCategoryRuleDoc(uid, item, nowIso, createdAt)
+  );
+
+  const sal = dataset.salaries ?? { sources: [], records: [], adjustments: [] };
+  const salCreatedAt = validTimestampOrFallback(existing.salariesDoc?.createdAt, nowIso);
+  const nextSalDoc: Record<string, unknown> = {
+    id: 'main',
+    ownerUid: uid,
+    sources: Array.isArray(sal.sources) ? sal.sources.slice(0, 200) : [],
+    records: Array.isArray(sal.records) ? sal.records.slice(0, 2000) : [],
+    adjustments: Array.isArray(sal.adjustments) ? sal.adjustments.slice(0, 500) : [],
+    createdAt: salCreatedAt,
+    updatedAt: nowIso,
+  };
+  if (!areSyncedDocsEquivalent(existing.salariesDoc, nextSalDoc)) {
+    ops.push({
+      type: 'set',
+      path: ['users', uid, 'salaries', 'main'],
+      data: nextSalDoc,
+    });
+  }
+
+  if (dataset.settings) {
+    const setCreatedAt = validTimestampOrFallback(existing.settingsDoc?.createdAt, nowIso);
+    const nextSettingsDoc = serializeSettingsDoc(uid, dataset.settings, nowIso, setCreatedAt);
+    if (!areSyncedDocsEquivalent(existing.settingsDoc, nextSettingsDoc)) {
+      ops.push({
+        type: 'set',
+        path: ['users', uid, 'settings', 'preferences'],
+        data: nextSettingsDoc,
+      });
+    }
+  }
+
+  return ops;
 }
 
 const activePushByUid = new Map<string, Promise<{ ok: boolean; syncedAt?: string; error?: string }>>();
@@ -917,165 +1198,69 @@ async function executePushDatasetToFirestore(params: {
 
   const [
     profileSnap,
-    accCreated,
-    txCreated,
-    cardCreated,
-    bolCreated,
-    debtCreated,
-    assetCreated,
-    docCreated,
+    accounts,
+    transactions,
+    creditCards,
+    boletos,
+    debts,
+    assets,
+    documents,
     salSnap,
-    budgetCreated,
-    ruleCreated,
+    budgets,
+    categoryRules,
     settingsSnap,
   ] = await Promise.all([
     fetchDocServerFirst(doc(firestoreDb, 'users', uid)),
-    collectExistingCreatedAtMap(uid, 'accounts'),
-    collectExistingCreatedAtMap(uid, 'transactions'),
-    collectExistingCreatedAtMap(uid, 'creditCards'),
-    collectExistingCreatedAtMap(uid, 'boletos'),
-    collectExistingCreatedAtMap(uid, 'debts'),
-    collectExistingCreatedAtMap(uid, 'assets'),
-    collectExistingCreatedAtMap(uid, 'documents'),
+    collectExistingServerDocsMap(uid, 'accounts'),
+    collectExistingServerDocsMap(uid, 'transactions'),
+    collectExistingServerDocsMap(uid, 'creditCards'),
+    collectExistingServerDocsMap(uid, 'boletos'),
+    collectExistingServerDocsMap(uid, 'debts'),
+    collectExistingServerDocsMap(uid, 'assets'),
+    collectExistingServerDocsMap(uid, 'documents'),
     fetchDocServerFirst(doc(firestoreDb, 'users', uid, 'salaries', 'main')),
-    collectExistingCreatedAtMap(uid, 'budgets'),
-    collectExistingCreatedAtMap(uid, 'categoryRules'),
+    collectExistingServerDocsMap(uid, 'budgets'),
+    collectExistingServerDocsMap(uid, 'categoryRules'),
     fetchDocServerFirst(doc(firestoreDb, 'users', uid, 'settings', 'preferences')),
   ]);
 
-  const ops: BatchWriteOp[] = [];
-
-  const profileCreatedAt = validTimestampOrFallback(
-    profileSnap && profileSnap.exists() ? profileSnap.data()?.createdAt : undefined,
-    nowIso
-  );
-  const safeEmail = clampStr(user.email, 254, `${uid}@user.local`);
-  ops.push({
-    type: 'set',
-    path: ['users', uid],
-    data: {
-      uid,
-      email: safeEmail.length >= 3 ? safeEmail : `${uid}@user.local`.slice(0, 254),
-      ...(user.displayName ? { displayName: clampStr(user.displayName, 120) } : {}),
-      ...(user.photoURL ? { photoURL: clampStr(user.photoURL, 500) } : {}),
-      lastSyncAt: nowIso,
-      createdAt: profileCreatedAt,
-      updatedAt: nowIso,
+  const ops = buildDatasetSyncOps({
+    user,
+    dataset,
+    nowIso,
+    existing: {
+      profileDoc:
+        profileSnap && profileSnap.exists()
+          ? (profileSnap.data() as Record<string, unknown>)
+          : null,
+      accounts,
+      transactions,
+      creditCards,
+      boletos,
+      debts,
+      assets,
+      documents,
+      salariesDoc:
+        salSnap && salSnap.exists() ? (salSnap.data() as Record<string, unknown>) : null,
+      budgets,
+      categoryRules,
+      settingsDoc:
+        settingsSnap && settingsSnap.exists()
+          ? (settingsSnap.data() as Record<string, unknown>)
+          : null,
     },
   });
 
-  const enqueueCollectionSync = <T extends { id: string }>(
-    colName: string,
-    items: T[],
-    existingCreated: Map<string, string>,
-    serializer: (item: T, createdAt?: string) => Record<string, unknown>
-  ) => {
-    const activeById = new Map<string, T>();
-    for (const item of items) {
-      if (!isValidFirestoreDocId(item?.id)) continue;
-      activeById.set(item.id, item);
+  if (ops.length > 0) {
+    try {
+      await commitOperationsInChunks(ops);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return {
+        ok: false,
+        error: msg,
+      };
     }
-    for (const [id, item] of activeById.entries()) {
-      ops.push({
-        type: 'set',
-        path: ['users', uid, colName, id],
-        data: serializer(item, existingCreated.get(id)),
-      });
-    }
-    for (const existingId of existingCreated.keys()) {
-      if (!activeById.has(existingId) && isValidFirestoreDocId(existingId)) {
-        ops.push({
-          type: 'delete',
-          path: ['users', uid, colName, existingId],
-        });
-      }
-    }
-  };
-
-  enqueueCollectionSync('accounts', dataset.accounts, accCreated, (item, createdAt) =>
-    serializeAccountDoc(uid, item, nowIso, createdAt)
-  );
-  enqueueCollectionSync('transactions', dataset.transactions, txCreated, (item, createdAt) =>
-    serializeTransactionDoc(uid, item, nowIso, createdAt)
-  );
-  enqueueCollectionSync('creditCards', dataset.creditCards, cardCreated, (item, createdAt) =>
-    serializeCreditCardDoc(uid, item, nowIso, createdAt)
-  );
-  enqueueCollectionSync('boletos', dataset.boletos, bolCreated, (item, createdAt) =>
-    serializeBoletoDoc(uid, item, nowIso, createdAt)
-  );
-  enqueueCollectionSync('debts', dataset.debts, debtCreated, (item, createdAt) =>
-    serializeDebtDoc(uid, item, nowIso, createdAt)
-  );
-  enqueueCollectionSync('assets', dataset.assets, assetCreated, (item, createdAt) =>
-    serializeAssetDoc(uid, item, nowIso, createdAt)
-  );
-  enqueueCollectionSync(
-    'documents',
-    sanitizeDocumentsForMetadata(dataset.documents),
-    docCreated,
-    (item, createdAt) => serializeDocumentMetaDoc(uid, item, nowIso, createdAt)
-  );
-  enqueueCollectionSync('budgets', dataset.budgets ?? [], budgetCreated, (item, createdAt) =>
-    serializeBudgetDoc(uid, item, nowIso, createdAt)
-  );
-  enqueueCollectionSync('categoryRules', dataset.categoryRules ?? [], ruleCreated, (item, createdAt) =>
-    serializeCategoryRuleDoc(uid, item, nowIso, createdAt)
-  );
-
-  const sal = dataset.salaries ?? { sources: [], records: [], adjustments: [] };
-  const salCreatedAt = validTimestampOrFallback(
-    salSnap && salSnap.exists() ? salSnap.data()?.createdAt : undefined,
-    nowIso
-  );
-  ops.push({
-    type: 'set',
-    path: ['users', uid, 'salaries', 'main'],
-    data: {
-      id: 'main',
-      ownerUid: uid,
-      sources: Array.isArray(sal.sources) ? sal.sources.slice(0, 200) : [],
-      records: Array.isArray(sal.records) ? sal.records.slice(0, 2000) : [],
-      adjustments: Array.isArray(sal.adjustments) ? sal.adjustments.slice(0, 500) : [],
-      createdAt: salCreatedAt,
-      updatedAt: nowIso,
-    },
-  });
-
-  if (dataset.settings) {
-    const setCreatedAt = validTimestampOrFallback(
-      settingsSnap && settingsSnap.exists() ? settingsSnap.data()?.createdAt : undefined,
-      nowIso
-    );
-    const rawZoom = clampStr(dataset.settings.zoom, 12, '100%');
-    const safeZoom = rawZoom.length >= 2 ? rawZoom : '100%';
-    ops.push({
-      type: 'set',
-      path: ['users', uid, 'settings', 'preferences'],
-      data: {
-        id: 'preferences',
-        ownerUid: uid,
-        theme: dataset.settings.theme === 'dark' ? 'dark' : 'light',
-        density:
-          dataset.settings.density === 'compact' || dataset.settings.density === 'enlarged'
-            ? dataset.settings.density
-            : 'standard',
-        zoom: safeZoom,
-        lastSyncAt: nowIso,
-        createdAt: setCreatedAt,
-        updatedAt: nowIso,
-      },
-    });
-  }
-
-  try {
-    await commitOperationsInChunks(ops);
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    return {
-      ok: false,
-      error: msg,
-    };
   }
   const hash = computeDatasetChecksum(dataset);
   await Promise.all([
@@ -1430,6 +1615,75 @@ export async function purgeUserCloudData(uid: string): Promise<void> {
     handleFirestoreError(err, OperationType.DELETE, `users/${uid}`);
   }
   await clearCloudSyncQueueForUser(uid);
+}
+
+export async function saveUserVisualSettingsToFirestore(params: {
+  user: AuthUserSummary;
+  settings: AppSettingsSnapshot;
+}): Promise<{ ok: boolean; syncedAt?: string; error?: string }> {
+  const { user, settings } = params;
+  if (!user.emailVerified) {
+    return {
+      ok: false,
+      error: 'E-mail aguardando verificação para sincronizar preferências na nuvem.',
+    };
+  }
+  const uid = user.uid;
+  const nowIso = new Date().toISOString();
+  const ref = doc(firestoreDb, 'users', uid, 'settings', 'preferences');
+  try {
+    const existing = await fetchDocServerFirst(ref);
+    const createdAt = validTimestampOrFallback(
+      existing && existing.exists() ? existing.data()?.createdAt : undefined,
+      nowIso
+    );
+    const payload = serializeSettingsDoc(uid, settings, nowIso, createdAt);
+    await setDoc(ref, payload);
+    return { ok: true, syncedAt: nowIso };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return { ok: false, error: msg };
+  }
+}
+
+export function subscribeUserCloudSettings(
+  uid: string,
+  onRemoteSettings: (settings: AppSettingsSnapshot) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const settingsRef = doc(firestoreDb, 'users', uid, 'settings', 'preferences');
+  return onSnapshot(
+    settingsRef,
+    (snap) => {
+      if (!snap.exists()) return;
+      const rawSet = snap.data();
+      if (!rawSet || rawSet.ownerUid !== uid) return;
+      const resolvedTheme: 'light' | 'dark' = rawSet.theme === 'dark' ? 'dark' : 'light';
+      onRemoteSettings({
+        theme: resolvedTheme,
+        density:
+          rawSet.density === 'compact' || rawSet.density === 'enlarged'
+            ? rawSet.density
+            : 'standard',
+        zoom: typeof rawSet.zoom === 'string' ? rawSet.zoom : '100%',
+        ...(rawSet.visualCustomization && typeof rawSet.visualCustomization === 'object'
+          ? {
+              visualCustomization: sanitizeVisualState(
+                rawSet.visualCustomization,
+                resolvedTheme
+              ),
+            }
+          : {}),
+      });
+    },
+    (error) => {
+      if (onError) {
+        onError(error);
+      } else {
+        handleFirestoreError(error, OperationType.GET, `users/${uid}/settings/preferences`);
+      }
+    }
+  );
 }
 
 export { countDatasetRecords };

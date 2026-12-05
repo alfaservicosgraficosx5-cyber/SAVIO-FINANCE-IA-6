@@ -364,6 +364,14 @@ describe('Inicialização Vazia, Proteção de Dados, Auth, Sync & Backup Duplo'
     expect(resolvedFirebaseConfig.authDomain).toBe(rawConfig.authDomain);
     expect(resolvedFirebaseConfig.appId).toBe(rawConfig.appId);
     expect(resolvedFirebaseConfig.firestoreDatabaseId).toBe(rawConfig.firestoreDatabaseId);
+
+    const firebaseClientSrc = fs.readFileSync(
+      path.resolve(__dirname, '../../services/firebaseClient.ts'),
+      'utf-8'
+    );
+    expect(firebaseClientSrc).toContain('experimentalAutoDetectLongPolling: true');
+    expect(firebaseClientSrc).toContain('enableNetwork(firestore)');
+    expect(firebaseClientSrc).not.toContain("console.error('Firestore client is offline.");
   });
 
   it('isola cache local de outra conta (activeOwnerUid) antes de migrar para conta vazia', async () => {
@@ -378,5 +386,161 @@ describe('Inicialização Vazia, Proteção de Dados, Auth, Sync & Backup Duplo'
     );
     expect(syncSrc).toContain("const previousOwnerUid = await getSyncMeta('activeOwnerUid')");
     expect(syncSrc).toContain('if (previousOwnerUid && previousOwnerUid !== uid)');
+  });
+
+  it('ignora registros inalterados na sincronização (diff canônico) e envia apenas documentos novos ou modificados', async () => {
+    const {
+      areSyncedDocsEquivalent,
+      buildDatasetSyncOps,
+      serializeAccountDoc,
+      serializeSettingsDoc,
+      serializeTransactionDoc,
+    } = await import('../../services/cloudSyncService');
+
+    const uid = 'e4RkYVtM8QXTe9v9neVGTgu0bDk2';
+    const initialIso = '2026-11-20T10:00:00.000Z';
+    const nextIso = '2026-12-04T15:02:08.000Z';
+
+    const cardImpTx = {
+      id: 'tr-imp-00889b52-e874-42d4-b9f8-fa5432cdbd80',
+      entityId: 'CNPJ' as const,
+      accountId: 'acc-cnpj-card-1',
+      creditCardId: 'card-cnpj-1',
+      date: '2026-11-18',
+      description: 'Compra Cartão CNPJ 001',
+      originalDescription: 'Compra Cartão CNPJ 001',
+      category: 'Serviços Gráficos',
+      account: 'Cartão Empresarial CNPJ',
+      amount: 249.9,
+      amountCents: cents(24990),
+      direction: 'EXPENSE' as const,
+      status: 'CONFIRMED' as const,
+      origin: 'IMPORT' as const,
+      operationType: 'CARTAO' as const,
+      importBatchId: 'batch-20261118',
+      idempotencyKey: 'imp-key-00889b52',
+      purchaseDate: '2026-11-18',
+      postingDate: '2026-11-18',
+      billingCycleYm: '2026-12',
+      billingClosingDate: '2026-12-03',
+      billingDueDate: '2026-12-10',
+      cardEntryKind: 'PURCHASE' as const,
+      import_hash: 'a'.repeat(64),
+    };
+
+    const datasetWithImport: AppDataset = {
+      ...SAMPLE_DATASET,
+      transactions: [...SAMPLE_DATASET.transactions, cardImpTx],
+    };
+
+    const serverAccount = serializeAccountDoc(uid, datasetWithImport.accounts[0], initialIso, initialIso);
+    const serverTx0 = serializeTransactionDoc(uid, datasetWithImport.transactions[0], initialIso, initialIso);
+    const serverTxImp = serializeTransactionDoc(uid, cardImpTx, initialIso, initialIso);
+    const serverSettings = serializeSettingsDoc(uid, datasetWithImport.settings!, initialIso, initialIso);
+
+    expect(
+      areSyncedDocsEquivalent(
+        serverTxImp,
+        serializeTransactionDoc(uid, cardImpTx, nextIso, initialIso)
+      )
+    ).toBe(true);
+
+    const noDiffOps = buildDatasetSyncOps({
+      user: {
+        uid,
+        email: 'alfaservicosgraficosx5@gmail.com',
+        displayName: 'alfa serviços',
+        emailVerified: true,
+        providerIds: ['google.com'],
+      },
+      dataset: datasetWithImport,
+      nowIso: nextIso,
+      existing: {
+        profileDoc: {
+          uid,
+          email: 'alfaservicosgraficosx5@gmail.com',
+          displayName: 'alfa serviços',
+          lastSyncAt: initialIso,
+          createdAt: initialIso,
+          updatedAt: initialIso,
+        },
+        accounts: new Map([['acc-real-1', { createdAt: initialIso, data: serverAccount }]]),
+        transactions: new Map([
+          ['tx-real-1', { createdAt: initialIso, data: serverTx0 }],
+          [cardImpTx.id, { createdAt: initialIso, data: serverTxImp }],
+        ]),
+        creditCards: new Map(),
+        boletos: new Map(),
+        debts: new Map(),
+        assets: new Map(),
+        documents: new Map(),
+        salariesDoc: {
+          id: 'main',
+          ownerUid: uid,
+          sources: [],
+          records: [],
+          adjustments: [],
+          createdAt: initialIso,
+          updatedAt: initialIso,
+        },
+        budgets: new Map(),
+        categoryRules: new Map(),
+        settingsDoc: serverSettings,
+      },
+    });
+
+    expect(noDiffOps).toHaveLength(0);
+
+    // Changing only theme/settings enqueues ONLY settings/preferences, NOT tr-imp-*
+    const themeChangedOps = buildDatasetSyncOps({
+      user: {
+        uid,
+        email: 'alfaservicosgraficosx5@gmail.com',
+        displayName: 'alfa serviços',
+        emailVerified: true,
+        providerIds: ['google.com'],
+      },
+      dataset: {
+        ...datasetWithImport,
+        settings: { theme: 'dark', density: 'standard', zoom: '100%' },
+      },
+      nowIso: nextIso,
+      existing: {
+        profileDoc: {
+          uid,
+          email: 'alfaservicosgraficosx5@gmail.com',
+          displayName: 'alfa serviços',
+          lastSyncAt: initialIso,
+          createdAt: initialIso,
+          updatedAt: initialIso,
+        },
+        accounts: new Map([['acc-real-1', { createdAt: initialIso, data: serverAccount }]]),
+        transactions: new Map([
+          ['tx-real-1', { createdAt: initialIso, data: serverTx0 }],
+          [cardImpTx.id, { createdAt: initialIso, data: serverTxImp }],
+        ]),
+        creditCards: new Map(),
+        boletos: new Map(),
+        debts: new Map(),
+        assets: new Map(),
+        documents: new Map(),
+        salariesDoc: {
+          id: 'main',
+          ownerUid: uid,
+          sources: [],
+          records: [],
+          adjustments: [],
+          createdAt: initialIso,
+          updatedAt: initialIso,
+        },
+        budgets: new Map(),
+        categoryRules: new Map(),
+        settingsDoc: serverSettings,
+      },
+    });
+
+    expect(themeChangedOps.map((o) => o.path.join('/'))).toEqual([
+      `users/${uid}/settings/preferences`,
+    ]);
   });
 });
