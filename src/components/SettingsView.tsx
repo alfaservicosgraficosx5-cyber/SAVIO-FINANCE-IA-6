@@ -115,6 +115,7 @@ interface SettingsViewProps {
   onSwitchAccountFresh?: () => Promise<void>;
   onClearLocalWorkspace?: () => void;
   onDeleteAccount?: () => Promise<{ ok: boolean; error?: string }>;
+  onOpenSheetsHub?: () => void;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -160,6 +161,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onSwitchAccountFresh,
   onClearLocalWorkspace,
   onDeleteAccount,
+  onOpenSheetsHub,
 }) => {
   const {
     hideValues,
@@ -1073,6 +1075,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         accounts={dataset.accounts}
         boletos={boletos}
         fullBackup={fullBackup}
+        onOpenSheetsHub={onOpenSheetsHub}
       />
 
       <div className="sf-card p-5 sm:p-6 space-y-6">

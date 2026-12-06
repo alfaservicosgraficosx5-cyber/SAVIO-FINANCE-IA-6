@@ -98,6 +98,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
     {
       title: 'Inteligência & Sistema',
       items: [
+        { id: 'sheets-hub', label: 'Central de Planilhas Google', icon: FileSpreadsheet },
         { id: 'documents', label: 'Documentos e Scanner', icon: FileText },
         { id: 'notifications', label: 'Notificações · Banco', icon: BellRing },
         { id: 'ai', label: 'Inteligência Artificial', icon: Brain },

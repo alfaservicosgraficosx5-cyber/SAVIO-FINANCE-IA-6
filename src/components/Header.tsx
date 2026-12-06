@@ -152,6 +152,7 @@ export const Header: React.FC<HeaderProps> = ({
     documents: 'Documentos & Leitor',
     imports: 'Extrações Financeiras',
     extractions: 'Extrações Financeiras',
+    'sheets-hub': 'Central de Planilhas Google',
     notifications: 'Notificações Bancárias',
     ai: 'Inteligência Artificial',
     reports: 'Relatórios gerenciais',

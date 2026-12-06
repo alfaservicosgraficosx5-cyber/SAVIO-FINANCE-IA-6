@@ -19,6 +19,7 @@ import {
   Banknote,
   BellRing,
   LogOut,
+  FileSpreadsheet,
 } from 'lucide-react';
 import type { AuthUserSummary } from '../services/authService';
 
@@ -51,6 +52,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'assets', label: 'Patrimônio e ativos', icon: TrendingUp, section: 'FINANÇAS' },
     { id: 'documents', label: 'Leitor & Scanner IA', icon: FileSearch, section: 'INTELIGÊNCIA' },
     { id: 'imports', label: 'Extrações Financeiras', icon: FolderOpen, section: 'INTELIGÊNCIA' },
+    { id: 'sheets-hub', label: 'Central de Planilhas', icon: FileSpreadsheet, section: 'INTELIGÊNCIA' },
     { id: 'notifications', label: 'Notificações · Banco', icon: BellRing, section: 'INTELIGÊNCIA' },
     { id: 'ai', label: 'IA Financeira', icon: Bot, section: 'INTELIGÊNCIA' },
     { id: 'reports', label: 'Relatórios gerenciais', icon: FileText, section: 'INTELIGÊNCIA' },

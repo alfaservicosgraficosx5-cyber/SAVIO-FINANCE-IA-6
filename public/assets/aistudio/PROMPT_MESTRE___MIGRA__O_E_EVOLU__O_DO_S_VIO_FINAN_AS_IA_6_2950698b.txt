@@ -1,0 +1,559 @@
+# PROMPT MESTRE — MIGRAÇÃO E EVOLUÇÃO DO SÁVIO FINANÇAS IA 6
+## Módulo avançado de integração, leitura e edição de planilhas Google Drive / Google Sheets
+
+### 1. OBJETIVO PRINCIPAL
+
+Analise integralmente o repositório existente SÁVIO FINANÇAS IA 6 e implemente uma evolução profissional do módulo Google Workspace, com integração completa ao Google Drive e Google Sheets.
+
+O objetivo é permitir que o usuário conecte sua conta Google, localize suas planilhas, leia seus conteúdos, visualize tabelas, edite células, insira registros, atualize informações, exclua linhas mediante autorização, sincronize dados com o aplicativo e mantenha histórico de todas as operações.
+
+A implementação deve preservar a identidade visual, a arquitetura, os dados, os módulos financeiros e as funcionalidades existentes.
+
+**REGRA FUNDAMENTAL: NÃO RECONSTRUIR O APLICATIVO DO ZERO.**
+
+Antes de qualquer alteração, leia os arquivos existentes, identifique dependências, componentes, serviços, tipos, rotas e testes.
+
+### 2. ARQUITETURA QUE DEVE SER PRESERVADA
+
+Tecnologias existentes:
+
+- React 19.
+- TypeScript.
+- Vite 8.
+- Firebase Authentication.
+- Firebase Firestore.
+- Firebase Storage.
+- IndexedDB / Dexie.
+- Capacitor 8.
+- Google Drive API.
+- Google Sheets API.
+- Google Picker API.
+- Google Gemini.
+
+Arquivos prioritários para auditoria:
+
+- src/services/googleWorkspace.ts
+- src/services/googleSheetsSyncService.ts
+- src/components/CloudSheetModal.tsx
+- src/components/GoogleWorkspacePanel.tsx
+- src/components/GmailStatementsTab.tsx
+- src/services/cloudSyncService.ts
+- src/services/firebaseClient.ts
+- src/services/authService.ts
+- src/services/backupService.ts
+- src/services/storage.ts
+- src/App.tsx
+- firestore.rules
+- package.json
+
+Não criar serviços duplicados quando já existir funcionalidade equivalente.
+
+### 3. NOVO MÓDULO: CENTRAL DE PLANILHAS
+
+Criar uma área denominada:
+
+CENTRAL DE PLANILHAS GOOGLE
+
+Organizar a interface em:
+
+1. Minhas planilhas.
+2. Abrir planilha.
+3. Visualizar dados.
+4. Editar planilha.
+5. Importar dados.
+6. Exportar dados.
+7. Sincronização.
+8. Histórico de alterações.
+9. Auditoria e integridade.
+
+A interface deve permitir:
+
+- Conectar e desconectar a conta Google.
+- Exibir o usuário Google conectado.
+- Pesquisar planilhas pelo nome.
+- Listar planilhas autorizadas no Google Drive.
+- Selecionar planilhas pelo Google Picker.
+- Exibir nome, data da última modificação e endereço da planilha.
+- Abrir planilhas existentes.
+- Identificar todas as abas disponíveis.
+- Selecionar uma aba específica.
+- Consultar dados em formato de tabela.
+- Atualizar a visualização.
+- Identificar quando os dados foram modificados externamente.
+
+### 4. IMPLEMENTAÇÃO DA LEITURA DAS PLANILHAS
+
+Implementar leitura completa por intervalo configurável.
+
+Exemplo:
+
+A1:Z2000
+
+Permitir:
+
+- Ler cabeçalhos.
+- Ler linhas e colunas.
+- Identificar células vazias.
+- Identificar números, textos, datas e fórmulas.
+- Preservar identificadores originais.
+- Consultar múltiplas abas.
+- Permitir paginação visual para grandes tabelas.
+- Exibir a quantidade de registros encontrados.
+
+Utilizar a API oficial do Google Sheets.
+
+Não carregar uma planilha inteira indiscriminadamente quando houver milhares de linhas. Implementar leitura por intervalos e carregamento sob demanda.
+
+Separar os dados originais da representação visual.
+
+### 5. IMPLEMENTAÇÃO DA EDIÇÃO
+
+Implementar um editor de planilhas dentro do Sávio Finanças.
+
+O usuário deverá poder:
+
+- Selecionar uma célula.
+- Editar seu conteúdo.
+- Alterar valores.
+- Alterar descrições.
+- Inserir linhas.
+- Atualizar linhas existentes.
+- Excluir linhas mediante confirmação.
+- Adicionar colunas quando permitido.
+- Salvar alterações.
+- Desfazer alterações locais ainda não enviadas.
+- Atualizar a planilha original no Google Sheets.
+
+Implementar edição por células e edição em lote.
+
+Utilizar os métodos oficiais:
+
+- spreadsheets.values.update
+- spreadsheets.values.batchUpdate
+- spreadsheets.batchUpdate
+- spreadsheets.values.get
+- spreadsheets.get
+
+Não utilizar uma exportação integral como substituta da edição de células.
+
+Não apagar outras abas nem modificar intervalos que não tenham sido selecionados pelo usuário.
+
+### 6. CÓDIGO-BASE DO SERVIÇO DE PLANILHAS
+
+Criar ou ampliar o serviço existente, respeitando os padrões de nomenclatura do projeto.
+
+Arquivo sugerido:
+
+src/services/googleSheetsEditorService.ts
+
+Implementar uma estrutura equivalente à seguinte, adaptando os tipos e os tratamentos de erros ao projeto:
+
+```typescript
+const SHEETS_API = 'https://sheets.googleapis.com/v4/spreadsheets';
+
+function validateSpreadsheetId(id: string): string {
+  const clean = id.trim();
+
+  if (!/^[a-zA-Z0-9_-]{10,200}$/.test(clean)) {
+    throw new Error('Identificador de planilha inválido.');
+  }
+
+  return clean;
+}
+
+async function googleRequest<T>(
+  url: string,
+  token: string,
+  init: RequestInit = {}
+): Promise<T> {
+  if (!token) {
+    throw new Error('Conecte sua conta Google.');
+  }
+
+  const response = await fetch(url, {
+    ...init,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+      ...init.headers,
+    },
+  });
+
+  if (response.status === 401) {
+    throw new Error('Autorização Google expirada. Reconecte sua conta.');
+  }
+
+  if (response.status === 403) {
+    throw new Error('Sua conta não possui permissão para esta operação.');
+  }
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(
+      error?.error?.message || `Erro Google API: ${response.status}`
+    );
+  }
+
+  return response.json() as Promise<T>;
+}
+
+export async function readSheetRange(
+  token: string,
+  spreadsheetId: string,
+  range: string
+) {
+  const id = validateSpreadsheetId(spreadsheetId);
+
+  const url =
+    `${SHEETS_API}/${encodeURIComponent(id)}/values/` +
+    encodeURIComponent(range);
+
+  return googleRequest<{
+    range: string;
+    values?: unknown[][];
+  }>(url, token);
+}
+
+export async function updateSheetRange(
+  token: string,
+  spreadsheetId: string,
+  range: string,
+  values: unknown[][]
+) {
+  const id = validateSpreadsheetId(spreadsheetId);
+
+  const url =
+    `${SHEETS_API}/${encodeURIComponent(id)}/values/` +
+    `${encodeURIComponent(range)}?valueInputOption=USER_ENTERED`;
+
+  return googleRequest(url, token, {
+    method: 'PUT',
+    body: JSON.stringify({
+      majorDimension: 'ROWS',
+      values,
+    }),
+  });
+}
+
+export async function batchUpdateSheet(
+  token: string,
+  spreadsheetId: string,
+  data: Array<{
+    range: string;
+    values: unknown[][];
+  }>
+) {
+  const id = validateSpreadsheetId(spreadsheetId);
+
+  const url =
+    `${SHEETS_API}/${encodeURIComponent(id)}/values:batchUpdate`;
+
+  return googleRequest(url, token, {
+    method: 'POST',
+    body: JSON.stringify({
+      valueInputOption: 'USER_ENTERED',
+      data: data.map(item => ({
+        range: item.range,
+        majorDimension: 'ROWS',
+        values: item.values,
+      })),
+    }),
+  });
+}
+```
+
+Este código é uma base de implementação, não uma autorização para substituir os serviços existentes. Integrar os métodos à autenticação Google já presente e acrescentar validações de intervalo, tamanho, conteúdo e permissões.
+
+### 7. SINCRONIZAÇÃO BIDIRECIONAL
+
+Criar dois fluxos independentes:
+
+A. GOOGLE SHEETS → SÁVIO FINANÇAS
+
+- Ler os dados da planilha.
+- Identificar registros pelo ID original.
+- Comparar com os registros financeiros existentes.
+- Detectar novos registros.
+- Detectar registros modificados.
+- Detectar registros excluídos.
+- Apresentar uma prévia das alterações.
+- Solicitar confirmação.
+- Aplicar as alterações por meio dos serviços financeiros existentes.
+
+B. SÁVIO FINANÇAS → GOOGLE SHEETS
+
+- Identificar os registros alterados no aplicativo.
+- Comparar com a última versão sincronizada.
+- Atualizar somente as linhas necessárias.
+- Inserir registros novos.
+- Não duplicar transações.
+- Preservar os dados de outras abas.
+- Registrar a data e o resultado da operação.
+
+Não considerar que a sincronização significa substituir toda a planilha.
+
+### 8. CONTROLE DE CONFLITOS
+
+Implementar comparação de versões.
+
+Cada registro deverá possuir:
+
+- ID estável.
+- Data de criação.
+- Data de atualização.
+- Identificação da origem.
+- Hash ou assinatura dos dados.
+- Última versão sincronizada.
+
+Quando o mesmo registro for modificado no aplicativo e na planilha, apresentar:
+
+1. Manter versão do aplicativo.
+2. Manter versão do Google Sheets.
+3. Comparar os campos e mesclar manualmente.
+
+Não sobrescrever silenciosamente informações financeiras.
+
+Utilizar um histórico de sincronização para permitir auditoria.
+
+### 9. INTEGRAÇÃO COM O DRIVE
+
+Criar gerenciamento de arquivos:
+
+- Localizar planilhas.
+- Localizar arquivos XLSX.
+- Abrir arquivos autorizados.
+- Criar planilhas.
+- Criar pastas de backup, quando autorizado.
+- Salvar backups JSON.
+- Salvar relatórios XLSX.
+- Baixar arquivos.
+- Identificar data de modificação.
+- Atualizar arquivos existentes quando permitido.
+
+Para arquivos XLSX, preservar o formato original quando possível e não confundir arquivos Excel com planilhas nativas Google Sheets.
+
+Antes de substituir qualquer backup, criar uma cópia de segurança anterior.
+
+### 10. PERMISSÕES GOOGLE
+
+Auditar e unificar os escopos utilizados em googleWorkspace.ts e googleSheetsSyncService.ts.
+
+Solicitar apenas as permissões necessárias.
+
+Avaliar, conforme a funcionalidade:
+
+- spreadsheets
+- drive.file
+- drive.metadata.readonly
+
+Não solicitar permissões amplas do Drive ou Gmail sem necessidade comprovada.
+
+A leitura e a edição de planilhas devem respeitar os arquivos efetivamente autorizados pelo proprietário.
+
+Não armazenar tokens OAuth em Firestore, logs ou localStorage.
+
+Não tratar um token temporário como permanente.
+
+Implementar reconexão quando a autorização expirar.
+
+Separar autenticação Firebase da autorização para acesso às APIs Google, evitando que uma nova autorização Google desconecte indevidamente a conta financeira do usuário.
+
+### 11. SEGURANÇA FINANCEIRA
+
+Implementar:
+
+- Validação de IDs.
+- Validação dos intervalos A1.
+- Proteção contra injeção de fórmulas.
+- Limites de tamanho de arquivos e requisições.
+- Validação de dados antes da importação.
+- Identificação de registros duplicados.
+- Confirmação para exclusão.
+- Backup anterior à migração.
+- Registro de operações.
+- Isolamento por UID.
+- Tratamento de falhas de conexão.
+- Proteção contra sincronização parcial.
+
+Não permitir que dados importados alterem automaticamente saldos bancários sem passar pelos serviços de cálculo e conciliação já existentes.
+
+Nunca executar conteúdo de células como código.
+
+### 12. INTEGRAÇÃO COM OS MÓDULOS FINANCEIROS
+
+Conectar a Central de Planilhas aos módulos existentes:
+
+- Contas.
+- Transações.
+- Cartões.
+- Faturas.
+- Salários.
+- Receitas.
+- Despesas.
+- Boletos.
+- Dívidas.
+- Investimentos.
+- Planejamento.
+- Relatórios.
+
+Criar modelos de importação específicos para cada tipo de informação.
+
+Não misturar lançamentos pessoais CPF com lançamentos empresariais CNPJ.
+
+Não alterar os cálculos financeiros existentes sem testes de regressão.
+
+A importação deverá utilizar os serviços de conciliação e integridade já existentes.
+
+### 13. INTERFACE E EXPERIÊNCIA DO USUÁRIO
+
+Manter a identidade visual atual do Sávio Finanças.
+
+Criar uma interface profissional, compacta e responsiva.
+
+Desktop:
+- Visualização ampla em tabela.
+- Barra de ferramentas.
+- Painel lateral de propriedades.
+- Filtros.
+- Navegação por abas.
+
+Celular:
+- Interface compacta.
+- Edição em painel ou modal.
+- Menos rolagem vertical.
+- Botões acessíveis.
+- Navegação simplificada.
+- Não apresentar uma planilha desktop comprimida na tela pequena.
+
+Criar indicadores:
+
+- Conectado.
+- Desconectado.
+- Lendo planilha.
+- Alterações pendentes.
+- Sincronizado.
+- Conflito detectado.
+- Falha de autorização.
+
+### 14. TESTES OBRIGATÓRIOS
+
+Criar testes para:
+
+1. Autenticação Google.
+2. Token expirado.
+3. Leitura de planilha.
+4. Leitura de múltiplas abas.
+5. Atualização de célula.
+6. Atualização de várias células.
+7. Inserção de linhas.
+8. Exclusão mediante autorização.
+9. Falha de permissão.
+10. Duplicidade de lançamentos.
+11. Conflito entre versões.
+12. Falha durante sincronização.
+13. Recuperação após falha.
+14. Preservação de dados financeiros.
+15. Compatibilidade com Android.
+16. Compatibilidade com navegador.
+
+Executar:
+
+npm run lint
+npm run test
+npm run build
+
+Corrigir falhas introduzidas pela implementação.
+
+Não declarar testes aprovados sem executá-los.
+
+### 15. ESTRATÉGIA DE IMPLEMENTAÇÃO POR ETAPAS
+
+ETAPA 1 — Auditoria e proteção
+
+- Mapear dependências.
+- Criar backup.
+- Auditar permissões.
+- Identificar duplicidades.
+- Registrar o estado inicial.
+
+ETAPA 2 — Autenticação Google
+
+- Unificar os serviços de autorização.
+- Corrigir os escopos.
+- Implementar reconexão.
+- Testar acesso ao Drive e Sheets.
+
+ETAPA 3 — Leitura
+
+- Listar planilhas.
+- Abrir planilhas.
+- Ler abas.
+- Visualizar dados.
+
+ETAPA 4 — Edição
+
+- Editar células.
+- Inserir linhas.
+- Atualizar intervalos.
+- Excluir mediante confirmação.
+
+ETAPA 5 — Sincronização
+
+- Comparar registros.
+- Detectar alterações.
+- Identificar duplicidades.
+- Tratar conflitos.
+- Sincronizar nos dois sentidos.
+
+ETAPA 6 — Auditoria e backup
+
+- Histórico.
+- Logs.
+- Recuperação.
+- Integridade.
+- Backup automático configurável.
+
+ETAPA 7 — Validação final
+
+- Testes.
+- Build.
+- Android.
+- Desktop.
+- Mobile.
+- Teste de dados reais com autorização do usuário.
+
+### 16. REGRAS INEGOCIÁVEIS
+
+1. Não apagar funcionalidades existentes.
+2. Não recriar módulos que já funcionam.
+3. Não alterar a identidade visual sem necessidade.
+4. Não remover Firebase.
+5. Não substituir IndexedDB.
+6. Não modificar dados financeiros sem validação.
+7. Não substituir arquivos originais sem backup.
+8. Não utilizar dados fictícios para simular uma integração funcional.
+9. Não apresentar uma operação como concluída antes da confirmação da API.
+10. Não expor tokens, senhas ou informações bancárias.
+11. Não alterar regras Firestore sem testar compatibilidade.
+12. Não implementar sincronização destrutiva.
+
+### 17. ENTREGA FINAL
+
+Ao concluir, apresentar:
+
+- Relatório de auditoria inicial.
+- Arquivos criados.
+- Arquivos modificados.
+- Arquivos preservados.
+- Arquitetura final.
+- Permissões Google necessárias.
+- Configurações externas pendentes.
+- Testes executados.
+- Resultados do build.
+- Problemas identificados.
+- Limitações que dependem de configuração do Google Cloud.
+- Procedimento para conectar e utilizar as planilhas.
+
+**RESULTADO ESPERADO:**
+
+Transformar a integração existente em uma Central de Planilhas Google profissional dentro do Sávio Finanças, permitindo ler, consultar, editar, atualizar, importar, exportar e sincronizar planilhas do Google Drive, com segurança financeira, rastreabilidade e preservação integral da arquitetura existente.

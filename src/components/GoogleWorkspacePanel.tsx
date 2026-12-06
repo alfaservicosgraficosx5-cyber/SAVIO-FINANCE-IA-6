@@ -3,39 +3,59 @@ import type { Account, Transaction, Boleto } from '../types';
 import { FullBackupPayload } from '../utils/backup';
 import {
   signInWithGoogleWorkspace,
+  clearWorkspaceToken,
   getWorkspaceAccessToken,
+  subscribeWorkspaceAuthChange,
   exportToGoogleSheets,
   syncBoletoToCalendar,
   backupToGoogleDrive,
 } from '../services/googleWorkspace';
-import { FileSpreadsheet, Calendar, HardDrive, CheckCircle2, AlertCircle, ExternalLink, RefreshCw } from 'lucide-react';
+import {
+  FileSpreadsheet,
+  Calendar,
+  HardDrive,
+  CheckCircle2,
+  AlertCircle,
+  ExternalLink,
+  RefreshCw,
+  LogOut,
+  ArrowRight,
+} from 'lucide-react';
 import { Sheet } from './Sheet';
+import { GoogleSignInButton } from './GoogleSignInButton';
 
 interface GoogleWorkspacePanelProps {
   transactions: Transaction[];
   accounts?: Account[];
   boletos: Boleto[];
   fullBackup: FullBackupPayload;
+  onOpenSheetsHub?: () => void;
 }
+
+type PendingWorkspaceConfirm =
+  | { type: 'CALENDAR'; boleto: Boleto }
+  | { type: 'EXPORT_SHEETS' }
+  | { type: 'DRIVE_BACKUP' };
 
 export const GoogleWorkspacePanel: React.FC<GoogleWorkspacePanelProps> = ({
   transactions,
   accounts = [],
   boletos,
   fullBackup,
+  onOpenSheetsHub,
 }) => {
-  const [token, setToken] = useState<string | null>(null);
+  const [token, setToken] = useState<string | null>(() => getWorkspaceAccessToken());
   const [loading, setLoading] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [sheetUrl, setSheetUrl] = useState<string | null>(null);
-  const [pendingCalendarBoleto, setPendingCalendarBoleto] = useState<Boleto | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<PendingWorkspaceConfirm | null>(null);
 
   useEffect(() => {
-    const activeToken = getWorkspaceAccessToken();
-    if (activeToken) {
-      setToken(activeToken);
-    }
+    const unsubscribe = subscribeWorkspaceAuthChange((snap) => {
+      setToken(snap.hasToken ? getWorkspaceAccessToken() : null);
+    });
+    return unsubscribe;
   }, []);
 
   const handleLogin = async () => {
@@ -45,7 +65,7 @@ export const GoogleWorkspacePanel: React.FC<GoogleWorkspacePanelProps> = ({
     try {
       const res = await signInWithGoogleWorkspace();
       setToken(res.accessToken);
-      setStatusMessage('Autenticado com sucesso no Google Workspace!');
+      setStatusMessage('Autenticado com sucesso no Google Workspace (token apenas em memória)!');
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Erro desconhecido';
       setErrorMessage(`Erro na autenticação com Google Workspace: ${msg}`);
@@ -54,11 +74,24 @@ export const GoogleWorkspacePanel: React.FC<GoogleWorkspacePanelProps> = ({
     }
   };
 
-  const handleExportSheets = async () => {
+  const handleDisconnect = () => {
+    clearWorkspaceToken();
+    setToken(null);
+    setStatusMessage('Sessão Google Workspace encerrada com segurança.');
+    setErrorMessage('');
+  };
+
+  const requestExportSheets = () => {
     if (!token) {
       setErrorMessage('Faça login com Google Workspace primeiro.');
       return;
     }
+    setPendingConfirm({ type: 'EXPORT_SHEETS' });
+  };
+
+  const confirmExportSheets = async () => {
+    if (!token) return;
+    setPendingConfirm(null);
     setLoading(true);
     setErrorMessage('');
     setSheetUrl(null);
@@ -82,13 +115,12 @@ export const GoogleWorkspacePanel: React.FC<GoogleWorkspacePanelProps> = ({
       setErrorMessage('Faça login com Google Workspace primeiro.');
       return;
     }
-    setPendingCalendarBoleto(boleto);
+    setPendingConfirm({ type: 'CALENDAR', boleto });
   };
 
-  const confirmSyncCalendar = async () => {
-    if (!token || !pendingCalendarBoleto) return;
-    const boleto = pendingCalendarBoleto;
-    setPendingCalendarBoleto(null);
+  const confirmSyncCalendar = async (boleto: Boleto) => {
+    if (!token) return;
+    setPendingConfirm(null);
     setLoading(true);
     setErrorMessage('');
     try {
@@ -105,11 +137,17 @@ export const GoogleWorkspacePanel: React.FC<GoogleWorkspacePanelProps> = ({
     }
   };
 
-  const handleDriveBackup = async () => {
+  const requestDriveBackup = () => {
     if (!token) {
       setErrorMessage('Faça login com Google Workspace primeiro.');
       return;
     }
+    setPendingConfirm({ type: 'DRIVE_BACKUP' });
+  };
+
+  const confirmDriveBackup = async () => {
+    if (!token) return;
+    setPendingConfirm(null);
     setLoading(true);
     setErrorMessage('');
     try {
@@ -130,45 +168,65 @@ export const GoogleWorkspacePanel: React.FC<GoogleWorkspacePanelProps> = ({
     <div className="sf-card p-5 sm:p-6 space-y-5">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 mb-1">
+          <div className="flex flex-wrap items-center gap-2 mb-1">
             <span className="px-2 py-0.5 bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-300 rounded-md text-[10px] font-bold">
               GOOGLE WORKSPACE
             </span>
-            <h3 className="font-display text-base sm:text-lg font-extrabold text-[#0F172A] dark:text-white">
+            <h3 className="font-display text-base sm:text-lg font-extrabold text-[var(--text-primary)]">
               Integração Gmail, Drive, Sheets &amp; Calendar
             </h3>
           </div>
-          <p className="text-xs sm:text-sm text-[#64748B] dark:text-slate-400">
-            Leia extratos do Gmail em Extrações, exporte planilhas seguras, agende vencimentos e salve backups no Drive.
+          <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
+            Leia extratos do Gmail em Extrações, gerencie planilhas na Central de Planilhas, agende vencimentos e salve backups no Drive.
           </p>
         </div>
 
-        {!token ? (
-          <button
-            type="button"
-            onClick={handleLogin}
-            disabled={loading}
-            className="bg-white dark:bg-slate-800 border border-[#E2E8F0] dark:border-slate-700 hover:border-[#CBD5E1] hover:bg-[#F8FAFC] dark:hover:bg-slate-700 text-[#0F172A] dark:text-white px-4 min-h-11 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-3 transition-all cursor-pointer"
-          >
-            <span>Conectar com Google Workspace</span>
-          </button>
-        ) : (
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-2 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-3.5 py-2 rounded-xl text-xs text-emerald-800 dark:text-emerald-300">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-              <span>Conectado ao Google Workspace</span>
-            </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {onOpenSheetsHub && (
             <button
               type="button"
+              onClick={onOpenSheetsHub}
+              className="px-3.5 min-h-[42px] rounded-xl bg-[var(--sf-button-bg)] hover:bg-[var(--sf-button-hover)] text-[var(--sf-button-text)] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <FileSpreadsheet className="w-4 h-4" />
+              <span>Central de Planilhas</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          )}
+
+          {!token ? (
+            <GoogleSignInButton
               onClick={handleLogin}
               disabled={loading}
-              title="Renovar autorização OAuth"
-              className="px-3 min-h-9 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-1.5 cursor-pointer"
-            >
-              <RefreshCw className="w-3.5 h-3.5" /> Reconectar
-            </button>
-          </div>
-        )}
+              label="Conectar com Google"
+            />
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-2 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-3.5 py-2 rounded-xl text-xs text-emerald-800 dark:text-emerald-300">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>Conectado</span>
+              </div>
+              <button
+                type="button"
+                onClick={handleLogin}
+                disabled={loading}
+                title="Renovar autorização OAuth"
+                className="px-3 min-h-9 rounded-xl border border-[var(--border-default)] text-xs font-semibold text-[var(--text-secondary)] hover:bg-[var(--background-elevated)] flex items-center gap-1.5 cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" /> Reconectar
+              </button>
+              <button
+                type="button"
+                onClick={handleDisconnect}
+                disabled={loading}
+                title="Desconectar sessão Google Workspace"
+                className="px-3 min-h-9 rounded-xl border border-[var(--border-default)] text-xs font-semibold text-red-600 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/40 flex items-center gap-1.5 cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" /> Sair
+              </button>
+            </div>
+          )}
+        </div>
       </div>
 
       {statusMessage && (
@@ -198,51 +256,51 @@ export const GoogleWorkspacePanel: React.FC<GoogleWorkspacePanelProps> = ({
       )}
 
       {token && (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-4 border-t border-slate-100 dark:border-slate-800">
-          <div className="bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 p-4 rounded-2xl flex flex-col justify-between space-y-3">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-4 border-t border-[var(--border-default)]">
+          <div className="bg-[var(--background-elevated)] border border-[var(--border-default)] p-4 rounded-2xl flex flex-col justify-between space-y-3">
             <div>
-              <div className="flex items-center gap-2 font-bold text-slate-800 dark:text-white text-xs mb-1">
-                <FileSpreadsheet className="w-4 h-4 text-emerald-600" /> Google Sheets
+              <div className="flex items-center gap-2 font-bold text-[var(--text-primary)] text-xs mb-1">
+                <FileSpreadsheet className="w-4 h-4 text-emerald-500" /> Google Sheets
               </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Exportar lançamentos para planilha do Google Sheets.
+              <p className="text-[11px] text-[var(--text-secondary)]">
+                Exportar lançamentos para nova planilha segura no Google Sheets.
               </p>
             </div>
             <button
               type="button"
-              onClick={handleExportSheets}
+              onClick={requestExportSheets}
               disabled={loading}
-              className="w-full min-h-11 bg-[#061E3E] hover:bg-[#0F172A] dark:bg-[#059669] dark:hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-colors cursor-pointer"
+              className="w-full min-h-11 bg-[var(--sf-button-bg)] hover:bg-[var(--sf-button-hover)] text-[var(--sf-button-text)] rounded-xl text-xs font-bold transition-colors cursor-pointer"
             >
               Exportar para Sheets
             </button>
           </div>
 
-          <div className="bg-[#F8FAFC] dark:bg-slate-800/80 border border-[#E2E8F0] dark:border-slate-700 p-4 rounded-2xl flex flex-col justify-between space-y-3">
+          <div className="bg-[var(--background-elevated)] border border-[var(--border-default)] p-4 rounded-2xl flex flex-col justify-between space-y-3">
             <div>
-              <div className="flex items-center gap-2 font-bold text-[#0F172A] dark:text-white text-xs mb-1">
-                <HardDrive className="w-4 h-4 text-blue-600" /> Google Drive
+              <div className="flex items-center gap-2 font-bold text-[var(--text-primary)] text-xs mb-1">
+                <HardDrive className="w-4 h-4 text-blue-500" /> Google Drive
               </div>
-              <p className="text-[11px] text-[#64748B] dark:text-slate-400">
-                Salvar backup JSON na pasta da sua conta Google Drive.
+              <p className="text-[11px] text-[var(--text-secondary)]">
+                Salvar backup JSON na pasta dedicada no seu Google Drive.
               </p>
             </div>
             <button
               type="button"
-              onClick={handleDriveBackup}
+              onClick={requestDriveBackup}
               disabled={loading}
-              className="w-full min-h-11 bg-[#061E3E] hover:bg-[#0F172A] dark:bg-[#059669] dark:hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-colors cursor-pointer"
+              className="w-full min-h-11 bg-[var(--sf-button-bg)] hover:bg-[var(--sf-button-hover)] text-[var(--sf-button-text)] rounded-xl text-xs font-bold transition-colors cursor-pointer"
             >
               Fazer Backup no Drive
             </button>
           </div>
 
-          <div className="bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 p-4 rounded-2xl flex flex-col justify-between space-y-3">
+          <div className="bg-[var(--background-elevated)] border border-[var(--border-default)] p-4 rounded-2xl flex flex-col justify-between space-y-3">
             <div>
-              <div className="flex items-center gap-2 font-bold text-slate-800 dark:text-white text-xs mb-1">
-                <Calendar className="w-4 h-4 text-amber-600" /> Google Calendar
+              <div className="flex items-center gap-2 font-bold text-[var(--text-primary)] text-xs mb-1">
+                <Calendar className="w-4 h-4 text-amber-500" /> Google Calendar
               </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              <p className="text-[11px] text-[var(--text-secondary)]">
                 Agendar vencimentos de boletos pendentes.
               </p>
             </div>
@@ -252,7 +310,7 @@ export const GoogleWorkspacePanel: React.FC<GoogleWorkspacePanelProps> = ({
                   key={b.id}
                   type="button"
                   onClick={() => requestSyncCalendar(b)}
-                  className="w-full text-left px-2.5 min-h-9 bg-white dark:bg-slate-900 hover:bg-amber-50 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-lg text-[11px] truncate text-slate-700 dark:text-slate-200 cursor-pointer"
+                  className="w-full text-left px-2.5 min-h-9 bg-[var(--background-card)] hover:bg-[var(--background-selected)] border border-[var(--border-default)] rounded-lg text-[11px] truncate text-[var(--text-primary)] cursor-pointer"
                 >
                   Agendar: {b.beneficiario} ({b.vencimento})
                 </button>
@@ -263,31 +321,58 @@ export const GoogleWorkspacePanel: React.FC<GoogleWorkspacePanelProps> = ({
       )}
 
       <Sheet
-        open={Boolean(pendingCalendarBoleto)}
-        onClose={() => setPendingCalendarBoleto(null)}
-        title="Agendar no Google Calendar"
-        subtitle={pendingCalendarBoleto?.beneficiario}
+        open={Boolean(pendingConfirm)}
+        onClose={() => setPendingConfirm(null)}
+        title={
+          pendingConfirm?.type === 'CALENDAR'
+            ? 'Agendar no Google Calendar'
+            : pendingConfirm?.type === 'EXPORT_SHEETS'
+              ? 'Confirmar criação no Google Sheets'
+              : 'Confirmar backup no Google Drive'
+        }
+        subtitle={pendingConfirm?.type === 'CALENDAR' ? pendingConfirm.boleto.beneficiario : undefined}
       >
-        {pendingCalendarBoleto && (
+        {pendingConfirm && (
           <div className="space-y-4">
-            <p className="text-sm text-slate-700 dark:text-slate-200">
-              Deseja criar um lembrete de vencimento para <strong>{pendingCalendarBoleto.beneficiario}</strong> na data{' '}
-              <strong>{pendingCalendarBoleto.vencimento.split('-').reverse().join('/')}</strong>?
-            </p>
+            {pendingConfirm.type === 'CALENDAR' && (
+              <p className="text-sm text-[var(--text-primary)]">
+                Deseja criar um lembrete de vencimento para <strong>{pendingConfirm.boleto.beneficiario}</strong> na data{' '}
+                <strong>{pendingConfirm.boleto.vencimento.split('-').reverse().join('/')}</strong>?
+              </p>
+            )}
+            {pendingConfirm.type === 'EXPORT_SHEETS' && (
+              <p className="text-sm text-[var(--text-primary)]">
+                Será criada uma nova planilha no Google Sheets contendo{' '}
+                <strong>{transactions.length} lançamento(s)</strong> (com proteção contra fórmulas maliciosas). Deseja prosseguir?
+              </p>
+            )}
+            {pendingConfirm.type === 'DRIVE_BACKUP' && (
+              <p className="text-sm text-[var(--text-primary)]">
+                Um arquivo JSON de backup completo será enviado para sua pasta no Google Drive. Deseja confirmar?
+              </p>
+            )}
             <div className="flex gap-3">
               <button
                 type="button"
-                onClick={() => setPendingCalendarBoleto(null)}
-                className="flex-1 min-h-12 border border-slate-300 dark:border-slate-700 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+                onClick={() => setPendingConfirm(null)}
+                className="flex-1 min-h-12 border border-[var(--border-default)] rounded-xl text-sm font-semibold text-[var(--text-primary)] cursor-pointer"
               >
                 Cancelar
               </button>
               <button
                 type="button"
-                onClick={confirmSyncCalendar}
-                className="flex-[1.5] min-h-12 bg-[#061E3E] hover:bg-[#0F172A] dark:bg-[#059669] dark:hover:bg-emerald-700 text-white rounded-xl text-sm font-bold cursor-pointer"
+                onClick={() => {
+                  if (pendingConfirm.type === 'CALENDAR') {
+                    void confirmSyncCalendar(pendingConfirm.boleto);
+                  } else if (pendingConfirm.type === 'EXPORT_SHEETS') {
+                    void confirmExportSheets();
+                  } else {
+                    void confirmDriveBackup();
+                  }
+                }}
+                className="flex-[1.5] min-h-12 bg-[var(--sf-button-bg)] hover:bg-[var(--sf-button-hover)] text-[var(--sf-button-text)] rounded-xl text-sm font-bold cursor-pointer"
               >
-                Confirmar agendamento
+                Confirmar ação
               </button>
             </div>
           </div>

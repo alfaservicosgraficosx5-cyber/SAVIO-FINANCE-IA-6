@@ -1,0 +1,1620 @@
+Aplique EXATAMENTE as alterações abaixo, na ordem, sem mexer em outros arquivos. 'ARQUIVO COMPLETO' = criar/substituir o arquivo inteiro. 'DIFF' = diff unificado (- remove, + adiciona). No final rode os comandos do PASSO 10 e informe o resultado.
+
+
+##### PASSO 1 - package.json e .env.example
+
+package.json -> devDependencies: trocar  "esbuild": "^0.25.0"  por  "esbuild": "^0.28.0"
+
+Comandos:
+rm -rf node_modules
+npm install
+
+.env.example -> adicionar no final:
+VITE_GOOGLE_PICKER_API_KEY=
+
+
+##### PASSO 2 - DIFF: src/services/googleWorkspace.ts
+
+--- a/src/services/googleWorkspace.ts
++++ b/src/services/googleWorkspace.ts
+@@ -1,5 +1,6 @@
+ import { signInWithPopup, GoogleAuthProvider, onAuthStateChanged, User } from 'firebase/auth';
+ import { firebaseAuth } from './firebaseClient';
++import firebaseConfig from '../../firebase-applet-config.json';
+ import { sanitizeCellForSheet } from '../utils/sheetGuard';
+ import { todayLocal, todayDisplayPtBr, addDaysLocal } from '../utils/dateLocal';
+ import type { Account, Transaction } from '../types';
+@@ -7,32 +8,24 @@
+ 
+ const auth = firebaseAuth;
+ 
+-const provider = new GoogleAuthProvider();
+-// Preserve existing Drive, Calendar & Sheets scopes and merge Gmail scopes
+-const GOOGLE_WORKSPACE_SCOPES = [
++// Princípio do menor privilégio: o login padrão pede só o necessário.
++// - drive.file: arquivos criados pelo app ou escolhidos no Google Picker
++//   (também vale para a API do Google Sheets nesses arquivos).
++// - calendar.events: lembretes de boletos.
++const GOOGLE_BASE_SCOPES = [
+   'https://www.googleapis.com/auth/drive.file',
+   'https://www.googleapis.com/auth/calendar.events',
+-  'https://www.googleapis.com/auth/drive.metadata.readonly',
+-  'https://www.googleapis.com/auth/spreadsheets.readonly',
+-  'https://mail.google.com/',
+-  'https://www.googleapis.com/auth/gmail.addons.current.action.compose',
+-  'https://www.googleapis.com/auth/gmail.addons.current.message.action',
+-  'https://www.googleapis.com/auth/gmail.addons.current.message.metadata',
+-  'https://www.googleapis.com/auth/gmail.addons.current.message.readonly',
+-  'https://www.googleapis.com/auth/gmail.compose',
+-  'https://www.googleapis.com/auth/gmail.insert',
+-  'https://www.googleapis.com/auth/gmail.labels',
+-  'https://www.googleapis.com/auth/gmail.metadata',
+-  'https://www.googleapis.com/auth/gmail.modify',
+-  'https://www.googleapis.com/auth/gmail.readonly',
+-  'https://www.googleapis.com/auth/gmail.send',
+-  'https://www.googleapis.com/auth/gmail.settings.basic',
+-  'https://www.googleapis.com/auth/gmail.settings.sharing',
+ ] as const;
+ 
+-GOOGLE_WORKSPACE_SCOPES.forEach((scope) => provider.addScope(scope));
++// Gmail só é pedido quando o usuário abre a aba de extratos do Gmail (somente leitura).
++const GOOGLE_GMAIL_SCOPES = ['https://www.googleapis.com/auth/gmail.readonly'] as const;
++
++// Tokens do Google duram ~60 min; renovamos antes de expirar.
++const TOKEN_TTL_MS = 50 * 60 * 1000;
+ 
+ let cachedAccessToken: string | null = null;
++let cachedTokenIssuedAt = 0;
++let cachedHasGmail = false;
+ let pickerScriptPromise: Promise<void> | null = null;
+ 
+ export interface DrivePickedFile {
+@@ -70,8 +63,9 @@
+   onFailure: () => void
+ ) => {
+   return onAuthStateChanged(auth, async (user) => {
+-    if (user && cachedAccessToken) {
+-      onSuccess(user, cachedAccessToken);
++    const activeToken = getWorkspaceAccessToken();
++    if (user && activeToken) {
++      onSuccess(user, activeToken);
+     } else {
+       cachedAccessToken = null;
+       onFailure();
+@@ -79,10 +73,17 @@
+   });
+ };
+ 
+-export const signInWithGoogleWorkspace = async (): Promise<{
++export const signInWithGoogleWorkspace = async (
++  options: { includeGmail?: boolean } = {}
++): Promise<{
+   user: User;
+   accessToken: string;
+ }> => {
++  const provider = new GoogleAuthProvider();
++  const scopes = options.includeGmail
++    ? [...GOOGLE_BASE_SCOPES, ...GOOGLE_GMAIL_SCOPES]
++    : [...GOOGLE_BASE_SCOPES];
++  scopes.forEach((scope) => provider.addScope(scope));
+   provider.setCustomParameters({ prompt: 'consent select_account' });
+   const result = await signInWithPopup(auth, provider);
+   const credential = GoogleAuthProvider.credentialFromResult(result);
+@@ -90,13 +91,26 @@
+     throw new Error('Falha ao obter token de acesso do Google Workspace.');
+   }
+   cachedAccessToken = credential.accessToken;
++  cachedTokenIssuedAt = Date.now();
++  cachedHasGmail = Boolean(options.includeGmail);
+   return { user: result.user, accessToken: cachedAccessToken };
+ };
+ 
+-export const getWorkspaceAccessToken = () => cachedAccessToken;
++/** Retorna o token em memória se ainda estiver válido (e com Gmail, se exigido). */
++export const getWorkspaceAccessToken = (options: { needGmail?: boolean } = {}) => {
++  if (!cachedAccessToken) return null;
++  if (Date.now() - cachedTokenIssuedAt > TOKEN_TTL_MS) {
++    cachedAccessToken = null;
++    return null;
++  }
++  if (options.needGmail && !cachedHasGmail) return null;
++  return cachedAccessToken;
++};
+ 
+ export const clearWorkspaceToken = () => {
+   cachedAccessToken = null;
++  cachedTokenIssuedAt = 0;
++  cachedHasGmail = false;
+ };
+ 
+ async function ensureOkResponse(res: Response, fallbackMessage: string): Promise<Response> {
+@@ -187,6 +201,8 @@
+             setTitle: (title: string) => unknown;
+             addView: (view: unknown) => unknown;
+             setOAuthToken: (oauthToken: string) => unknown;
++            setAppId: (appId: string) => unknown;
++            setDeveloperKey: (key: string) => unknown;
+             setOrigin: (origin: string) => unknown;
+             setCallback: (cb: (data: {
+               action: string;
+@@ -227,6 +243,11 @@
+       builder.setTitle('Selecionar planilha no Google Drive');
+       builder.addView(view);
+       builder.setOAuthToken(token);
++      // Sem o appId (número do projeto Google Cloud) o escopo drive.file NÃO libera o arquivo escolhido.
++      builder.setAppId(firebaseConfig.messagingSenderId);
++      builder.setDeveloperKey(
++        (import.meta.env.VITE_GOOGLE_PICKER_API_KEY as string | undefined) || firebaseConfig.apiKey
++      );
+       if (pickerOrigin && !pickerOrigin.startsWith('capacitor:')) {
+         builder.setOrigin(pickerOrigin);
+       }
+@@ -344,7 +365,8 @@
+   spreadsheetId: string,
+   sheetTitle: string
+ ): Promise<string[][]> {
+-  const quotedTitle = `'${sheetTitle.replace(/'/g, "''")}'!A1:Z2000`;
++  // Somente o nome da aba: a API devolve toda a área preenchida (sem limite de 2000 linhas / 26 colunas).
++  const quotedTitle = `'${sheetTitle.replace(/'/g, "''")}'`;
+   const res = await fetch(
+     `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(
+       spreadsheetId
+@@ -567,6 +589,33 @@
+   return (await res.json()) as { id: string; name?: string };
+ };
+ 
++/**
++ * Substitui o conteúdo de um .xlsx que já está no Drive (mesmo arquivo, sem criar duplicata).
++ * Requer que o app tenha acesso ao arquivo (criado pelo app ou escolhido no Picker).
++ */
++export const updateExcelInGoogleDrive = async (
++  token: string,
++  fileId: string,
++  workbookBytes: ArrayBuffer | Uint8Array
++) => {
++  const bytesCopy = new Uint8Array(workbookBytes as ArrayBuffer);
++  const res = await fetch(
++    `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(fileId)}?uploadType=media`,
++    {
++      method: 'PATCH',
++      headers: {
++        Authorization: `Bearer ${token}`,
++        'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
++      },
++      body: new Blob([bytesCopy], {
++        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
++      }),
++    }
++  );
++  await ensureOkResponse(res, 'Falha ao atualizar a planilha Excel no Google Drive');
++  return (await res.json()) as { id: string; name?: string };
++};
++
+ export interface GmailAttachmentMeta {
+   attachmentId: string;
+   filename: string;
+
+
+##### PASSO 3 - ARQUIVO COMPLETO (substituir): src/services/googleSheetsSyncService.ts
+
+import {
+  clearWorkspaceToken,
+  getWorkspaceAccessToken,
+  signInWithGoogleWorkspace,
+} from './googleWorkspace';
+
+/**
+ * Sincronização bidirecional com uma "Planilha Mestre" no Google Drive.
+ *
+ * Escopo necessário: apenas `drive.file` (a planilha é criada pelo app ou escolhida no Google Picker).
+ * A API do Google Sheets aceita esse escopo para arquivos que o app criou/abriu.
+ */
+export const SHEETS_SCOPES = ['https://www.googleapis.com/auth/drive.file'] as const;
+
+export const TRANSACTIONS_TAB = 'Transacoes';
+export const PASTE_TAB = 'Colar_Extrato';
+const README_TAB = 'LEIA-ME';
+
+const SHEETS_API = 'https://sheets.googleapis.com/v4/spreadsheets';
+const DRIVE_API = 'https://www.googleapis.com/drive/v3/files';
+
+export const TRANSACTION_HEADERS = [
+  'ID',
+  'Data',
+  'Descrição',
+  'Categoria',
+  'Valor',
+  'ID_Cartao',
+  'ID_Conta',
+  'Status',
+  'Atualizado_Em',
+] as const;
+
+export interface SheetTransactionRow {
+  id: string;
+  date: string; // YYYY-MM-DD
+  description: string;
+  category: string;
+  amount: number; // positivo = despesa, negativo = receita/estorno
+  creditCardId?: string;
+  accountId?: string;
+  status: string; // paid | pending | scheduled
+  updatedAt: string;
+}
+
+export interface SheetRejectedRow {
+  rowNumber: number;
+  reason: string;
+}
+
+export interface SheetPullResult {
+  rows: SheetTransactionRow[];
+  rejected: SheetRejectedRow[];
+  modifiedTime: string;
+}
+
+export interface SheetSyncOutcome {
+  updatedCount: number;
+  createdCount: number;
+  duplicatesCount: number;
+}
+
+/** Lançada quando a planilha mudou na nuvem desde a última sincronização. */
+export class SheetConflictError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'SheetConflictError';
+  }
+}
+
+/**
+ * Extrai o ID de uma planilha a partir de uma URL completa ou do próprio ID.
+ */
+export function extractSpreadsheetId(input: string): string {
+  const trimmed = input.trim();
+  const urlMatch = trimmed.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+  if (urlMatch && urlMatch[1]) {
+    return urlMatch[1];
+  }
+  return trimmed;
+}
+
+// ---------------------------------------------------------------------------
+// Conversões seguras (nunca transformam valor inválido em 0 em silêncio)
+// ---------------------------------------------------------------------------
+
+/**
+ * Converte valor vindo da planilha em número.
+ * Aceita número puro, "1.234,56", "R$ 1.234,56", "-R$ 89,90", "(89,90)", "1234.56".
+ * Retorna null quando não for possível interpretar (a linha é rejeitada e informada ao usuário).
+ */
+export function parseMoney(value: unknown): number | null {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (value === null || value === undefined) return null;
+
+  let text = String(value).trim();
+  if (!text) return null;
+
+  let negative = false;
+  if (/^\(.*\)$/.test(text)) {
+    negative = true;
+    text = text.slice(1, -1);
+  }
+
+  text = text.replace(/R\$|\s/g, '');
+  if (text.startsWith('-')) {
+    negative = true;
+    text = text.slice(1);
+  } else if (text.endsWith('-')) {
+    negative = true;
+    text = text.slice(0, -1);
+  } else if (text.startsWith('+')) {
+    text = text.slice(1);
+  }
+  // Qualquer outro caractere (inclusive hífen no meio, como em "12-03") invalida o valor.
+  if (!/^[0-9.,]+$/.test(text) || !/[0-9]/.test(text)) return null;
+
+  const lastComma = text.lastIndexOf(',');
+  const lastDot = text.lastIndexOf('.');
+  let normalized: string;
+
+  if (lastComma >= 0 && lastDot >= 0) {
+    // O separador decimal é o que aparece por último.
+    normalized =
+      lastComma > lastDot
+        ? text.replace(/\./g, '').replace(',', '.')
+        : text.replace(/,/g, '');
+  } else if (lastComma >= 0) {
+    normalized = text.replace(/\./g, '').replace(',', '.');
+  } else if (lastDot >= 0) {
+    // "1.234" (3 dígitos após o ponto) = milhar pt-BR; "1234.56" = decimal.
+    const afterDot = text.length - lastDot - 1;
+    const dotCount = (text.match(/\./g) || []).length;
+    normalized = afterDot === 3 || dotCount > 1 ? text.replace(/\./g, '') : text;
+  } else {
+    normalized = text;
+  }
+
+  const parsed = Number(normalized);
+  if (!Number.isFinite(parsed)) return null;
+  return negative ? -Math.abs(parsed) : parsed;
+}
+
+/**
+ * Converte data da planilha em YYYY-MM-DD.
+ * Aceita ISO (2026-03-15), dd/mm/aaaa, dd/mm/aa e número serial do Google Sheets.
+ * Retorna '' se inválida.
+ */
+export function normalizeSheetDate(value: unknown): string {
+  if (value === null || value === undefined || value === '') return '';
+
+  const isValid = (y: number, m: number, d: number) => {
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+  };
+  const fmt = (y: number, m: number, d: number) =>
+    `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value) || value < 1 || value > 80000) return '';
+    // Serial do Sheets: dia 0 = 30/12/1899
+    const dt = new Date(Date.UTC(1899, 11, 30) + Math.floor(value) * 86400000);
+    return fmt(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate());
+  }
+
+  const text = String(value).trim();
+  const iso = text.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) {
+    const [y, m, d] = [Number(iso[1]), Number(iso[2]), Number(iso[3])];
+    return isValid(y, m, d) ? fmt(y, m, d) : '';
+  }
+  const br = text.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/);
+  if (br) {
+    const d = Number(br[1]);
+    const m = Number(br[2]);
+    let y = Number(br[3]);
+    if (br[3].length === 2) y += 2000;
+    return isValid(y, m, d) ? fmt(y, m, d) : '';
+  }
+  return '';
+}
+
+function stableHash(input: string): string {
+  let h = 5381;
+  for (let i = 0; i < input.length; i += 1) {
+    h = ((h << 5) + h + input.charCodeAt(i)) | 0;
+  }
+  return (h >>> 0).toString(36);
+}
+
+// ---------------------------------------------------------------------------
+// Autenticação e requisições
+// ---------------------------------------------------------------------------
+
+/** Usa SEMPRE o mesmo token do app (um único login Google, com validade controlada). */
+export async function authorizeGoogleSheets(): Promise<string> {
+  const existing = getWorkspaceAccessToken();
+  if (existing) return existing;
+  const { accessToken } = await signInWithGoogleWorkspace();
+  return accessToken;
+}
+
+async function googleRequest<T>(
+  token: string,
+  url: string,
+  init: RequestInit | undefined,
+  fallbackMessage: string
+): Promise<T> {
+  const res = await fetch(url, {
+    ...init,
+    headers: { Authorization: `Bearer ${token}`, ...(init?.headers || {}) },
+  });
+  if (res.ok) {
+    return (res.status === 204 ? {} : await res.json()) as T;
+  }
+  if (res.status === 401) {
+    clearWorkspaceToken();
+    throw new Error('Sessão Google expirada (401). Conecte novamente.');
+  }
+  const errData = await res.json().catch(() => ({}));
+  const apiMsg: string | undefined = errData?.error?.message;
+  const hint =
+    res.status === 403 || res.status === 404
+      ? ' Se a planilha não foi criada por este app, use "Escolher no Drive" para liberar o acesso. Confirme também que as APIs Google Drive, Google Sheets e Google Picker estão ativadas no projeto.'
+      : '';
+  const base = `${fallbackMessage}${apiMsg ? `: ${apiMsg}` : ` (${res.status})`}`.replace(/\.$/, '');
+  throw new Error(`${base}.${hint}`);
+}
+
+const JSON_HEADERS = { 'Content-Type': 'application/json' };
+
+function quoteTab(tab: string): string {
+  return `'${tab.replace(/'/g, "''")}'`;
+}
+
+// ---------------------------------------------------------------------------
+// Controle de conflito (a planilha foi alterada na nuvem desde a última sincronização?)
+// ---------------------------------------------------------------------------
+
+const SYNC_STATE_KEY = 'finance_ia_sheet_sync_state';
+type SyncState = Record<string, { modifiedTime: string; syncedAt: string }>;
+
+function readSyncState(): SyncState {
+  try {
+    return JSON.parse(localStorage.getItem(SYNC_STATE_KEY) || '{}') as SyncState;
+  } catch {
+    return {};
+  }
+}
+
+function writeSyncState(spreadsheetId: string, modifiedTime: string) {
+  try {
+    const state = readSyncState();
+    state[spreadsheetId] = { modifiedTime, syncedAt: new Date().toISOString() };
+    localStorage.setItem(SYNC_STATE_KEY, JSON.stringify(state));
+  } catch {
+    // armazenamento indisponível: segue sem controle de conflito
+  }
+}
+
+async function getModifiedTime(token: string, spreadsheetId: string): Promise<string> {
+  const meta = await googleRequest<{ modifiedTime?: string }>(
+    token,
+    `${DRIVE_API}/${encodeURIComponent(spreadsheetId)}?fields=modifiedTime`,
+    undefined,
+    'Falha ao consultar a planilha no Google Drive'
+  );
+  return meta.modifiedTime || '';
+}
+
+async function ensureTab(token: string, spreadsheetId: string, title: string): Promise<void> {
+  const meta = await googleRequest<{ sheets?: Array<{ properties?: { title?: string } }> }>(
+    token,
+    `${SHEETS_API}/${encodeURIComponent(spreadsheetId)}?fields=sheets.properties.title`,
+    undefined,
+    'Falha ao ler as abas da planilha'
+  );
+  if ((meta.sheets || []).some((s) => s.properties?.title === title)) return;
+  await googleRequest(
+    token,
+    `${SHEETS_API}/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
+    {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ requests: [{ addSheet: { properties: { title } } }] }),
+    },
+    `Falha ao criar a aba "${title}"`
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Planilha Mestre
+// ---------------------------------------------------------------------------
+
+/**
+ * Cria no Drive do usuário a "Planilha Mestre" com 3 abas:
+ * Colar_Extrato (cole linhas de qualquer extrato), Transacoes (espelho do app) e LEIA-ME.
+ */
+export async function createMasterSpreadsheet(
+  title = 'SAVIO Finanças - Planilha Mestre'
+): Promise<{ spreadsheetId: string; url: string }> {
+  const token = await authorizeGoogleSheets();
+
+  const created = await googleRequest<{ spreadsheetId: string; spreadsheetUrl?: string }>(
+    token,
+    `${SHEETS_API}?fields=spreadsheetId,spreadsheetUrl`,
+    {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({
+        properties: { title, locale: 'pt_BR' },
+        sheets: [
+          { properties: { title: PASTE_TAB } },
+          { properties: { title: TRANSACTIONS_TAB } },
+          { properties: { title: README_TAB } },
+        ],
+      }),
+    },
+    'Falha ao criar a planilha mestre no Google Sheets'
+  );
+
+  const id = created.spreadsheetId;
+  const readme = [
+    ['COMO USAR ESTA PLANILHA'],
+    [''],
+    [`Aba ${PASTE_TAB}: cole aqui linhas de qualquer extrato ou fatura (Data, Descrição, Valor...). No app, use "Importar do Drive".`],
+    [`Aba ${TRANSACTIONS_TAB}: espelho dos lançamentos do app. Você pode editar Descrição, Categoria, Valor, Data e Status.`],
+    ['Não altere a coluna ID. Linhas SEM ID viram novos lançamentos ao puxar para o app.'],
+    ['Valor positivo = despesa; valor negativo = receita/estorno.'],
+    ['Status aceitos: paid (pago), pending (pendente), scheduled (agendado).'],
+    ['Exclusões devem ser feitas no app (apagar linha aqui não exclui no app).'],
+  ];
+
+  await googleRequest(
+    token,
+    `${SHEETS_API}/${encodeURIComponent(id)}/values:batchUpdate`,
+    {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({
+        valueInputOption: 'RAW',
+        data: [
+          {
+            range: `${quoteTab(PASTE_TAB)}!A1:F1`,
+            values: [['Data', 'Descrição', 'Valor', 'Parcela', 'Cartão/Conta', 'Observações']],
+          },
+          { range: `${quoteTab(TRANSACTIONS_TAB)}!A1:I1`, values: [[...TRANSACTION_HEADERS]] },
+          { range: `${quoteTab(README_TAB)}!A1:A${readme.length}`, values: readme },
+        ],
+      }),
+    },
+    'Falha ao preparar as abas da planilha mestre'
+  );
+
+  return {
+    spreadsheetId: id,
+    url: created.spreadsheetUrl || `https://docs.google.com/spreadsheets/d/${id}/edit`,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Ler (puxar) e gravar (enviar)
+// ---------------------------------------------------------------------------
+
+/**
+ * Lê a aba de lançamentos. Valores numéricos chegam como número (UNFORMATTED_VALUE),
+ * evitando o erro de "R$ 1.234,56" virar 0. Linhas inválidas são rejeitadas e listadas.
+ */
+export async function pullFromGoogleSheetDetailed(
+  spreadsheetId: string,
+  tab = TRANSACTIONS_TAB
+): Promise<SheetPullResult> {
+  const id = extractSpreadsheetId(spreadsheetId);
+  if (!id) throw new Error('ID ou URL da planilha não informado.');
+
+  const token = await authorizeGoogleSheets();
+  // Lê o horário ANTES dos valores: se alguém editar no meio, o próximo envio acusa conflito (lado seguro).
+  const modifiedTime = await getModifiedTime(token, id);
+
+  const range = `${quoteTab(tab)}!A2:I`;
+  const data = await googleRequest<{ values?: unknown[][] }>(
+    token,
+    `${SHEETS_API}/${encodeURIComponent(id)}/values/${encodeURIComponent(range)}?valueRenderOption=UNFORMATTED_VALUE`,
+    undefined,
+    `Falha ao ler a aba "${tab}" da planilha`
+  );
+
+  const rows: SheetTransactionRow[] = [];
+  const rejected: SheetRejectedRow[] = [];
+
+  (data.values || []).forEach((raw, index) => {
+    const r = Array.isArray(raw) ? raw : [];
+    const rowNumber = index + 2;
+    if (r.every((c) => c === '' || c === null || c === undefined)) return;
+
+    const date = normalizeSheetDate(r[1]);
+    if (!date) {
+      rejected.push({ rowNumber, reason: `Data inválida (${String(r[1] ?? '')})` });
+      return;
+    }
+    const amount = parseMoney(r[4]);
+    if (amount === null) {
+      rejected.push({ rowNumber, reason: `Valor inválido (${String(r[4] ?? '')})` });
+      return;
+    }
+
+    const description = String(r[2] ?? '').trim() || 'Lançamento via Planilha';
+    const category = String(r[3] ?? '').trim() || 'Outros';
+    const explicitId = String(r[0] ?? '').trim();
+    // ID determinístico para linhas novas: reimportar a mesma linha não duplica.
+    const rowId = explicitId || `sheet_${stableHash(`${date}|${description}|${amount}|${category}`)}`;
+
+    rows.push({
+      id: rowId,
+      date,
+      description,
+      category,
+      amount,
+      creditCardId: String(r[5] ?? '').trim() || undefined,
+      accountId: String(r[6] ?? '').trim() || undefined,
+      status: String(r[7] ?? '').trim().toLowerCase() || 'paid',
+      updatedAt: String(r[8] ?? '').trim() || new Date().toISOString(),
+    });
+  });
+
+  writeSyncState(id, modifiedTime);
+  return { rows, rejected, modifiedTime };
+}
+
+/** Compatível com o código antigo: devolve apenas as linhas válidas. */
+export async function pullFromGoogleSheet(
+  spreadsheetId: string,
+  tab = TRANSACTIONS_TAB
+): Promise<SheetTransactionRow[]> {
+  return (await pullFromGoogleSheetDetailed(spreadsheetId, tab)).rows;
+}
+
+/**
+ * Envia todos os lançamentos para a aba (espelho). Grava com RAW (não interpreta datas/fórmulas),
+ * primeiro escreve os dados novos e só depois limpa as linhas que sobraram (sem janela de perda).
+ * Se a planilha mudou na nuvem desde a última sincronização, lança SheetConflictError.
+ */
+export async function pushBackupToGoogleSheet(
+  spreadsheetId: string,
+  transactions: SheetTransactionRow[],
+  tab = TRANSACTIONS_TAB,
+  options: { force?: boolean } = {}
+): Promise<void> {
+  const id = extractSpreadsheetId(spreadsheetId);
+  if (!id) throw new Error('ID ou URL da planilha não informado.');
+
+  const token = await authorizeGoogleSheets();
+  const current = await getModifiedTime(token, id);
+  const state = readSyncState()[id];
+
+  if (!options.force) {
+    if (state && state.modifiedTime !== current) {
+      throw new SheetConflictError(
+        'A planilha foi alterada na nuvem desde a última sincronização. Clique em "Atualizar Sistema (Puxar)" antes de enviar, para não perder suas edições.'
+      );
+    }
+    if (!state) {
+      // Primeira vez com esta planilha: não sobrescrever dados que o app ainda não leu.
+      const probe = await googleRequest<{ values?: unknown[][] }>(
+        token,
+        `${SHEETS_API}/${encodeURIComponent(id)}/values/${encodeURIComponent(`${quoteTab(tab)}!A2:A2`)}`,
+        undefined,
+        'Falha ao verificar a planilha'
+      ).catch(() => ({ values: undefined }));
+      if (probe.values && probe.values.length > 0) {
+        throw new SheetConflictError(
+          'Esta planilha já tem lançamentos que o app ainda não importou. Clique em "Atualizar Sistema (Puxar)" primeiro.'
+        );
+      }
+    }
+  }
+
+  await ensureTab(token, id, tab);
+
+  const values: Array<Array<string | number>> = [
+    [...TRANSACTION_HEADERS],
+    ...transactions.map((tx) => [
+      tx.id,
+      tx.date,
+      tx.description,
+      tx.category,
+      tx.amount,
+      tx.creditCardId || '',
+      tx.accountId || '',
+      tx.status,
+      tx.updatedAt,
+    ]),
+  ];
+  const lastRow = values.length;
+
+  await googleRequest(
+    token,
+    `${SHEETS_API}/${encodeURIComponent(id)}/values/${encodeURIComponent(`${quoteTab(tab)}!A1:I${lastRow}`)}?valueInputOption=RAW`,
+    {
+      method: 'PUT',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ majorDimension: 'ROWS', values }),
+    },
+    'Falha ao enviar os lançamentos para o Google Sheets'
+  );
+
+  await googleRequest(
+    token,
+    `${SHEETS_API}/${encodeURIComponent(id)}/values/${encodeURIComponent(`${quoteTab(tab)}!A${lastRow + 1}:I`)}:clear`,
+    { method: 'POST', headers: JSON_HEADERS, body: '{}' },
+    'Falha ao limpar linhas antigas da planilha'
+  );
+
+  writeSyncState(id, await getModifiedTime(token, id));
+}
+
+
+##### PASSO 4 - ARQUIVO COMPLETO (novo): src/domain/sync/sheetMerge.ts
+
+import type { Direction, Transaction, TransactionStatus } from '../../types';
+import { fromCents, toCents } from '../money/money';
+import type { SheetTransactionRow } from '../../services/googleSheetsSyncService';
+
+export interface SheetMergeResult {
+  /** Lista completa de transações já com as edições da planilha aplicadas. */
+  nextTransactions: Transaction[];
+  /** Quantas transações existentes foram alteradas pela planilha. */
+  updatedCount: number;
+  /** Linhas da planilha que não existem no app (devem seguir o fluxo normal de importação). */
+  newRows: SheetTransactionRow[];
+}
+
+export function sheetStatusToTransactionStatus(status: string): TransactionStatus {
+  const s = (status || '').trim().toLowerCase();
+  if (s === 'pending') return 'PENDING';
+  if (s === 'scheduled') return 'PLANNED';
+  return 'CONFIRMED';
+}
+
+export function transactionStatusToSheetStatus(status: TransactionStatus): string {
+  if (status === 'CONFIRMED') return 'paid';
+  if (status === 'PENDING') return 'pending';
+  return 'scheduled';
+}
+
+/**
+ * Aplica à lista do app as edições feitas na planilha, casando as linhas pelo ID.
+ *
+ * Regras:
+ * - Linha com ID de uma transação existente: atualiza data, descrição, categoria, valor e status
+ *   (a planilha vence quando há diferença). Demais campos da transação são preservados.
+ * - Transações CANCELLED nunca são reativadas pela planilha.
+ * - Linha com ID desconhecido (ou gerado para linhas novas): vai para `newRows`.
+ * - Linha removida da planilha NÃO exclui nada no app.
+ */
+export function applySheetEditsToTransactions(
+  existing: Transaction[],
+  rows: SheetTransactionRow[]
+): SheetMergeResult {
+  const byId = new Map(existing.map((t) => [t.id, t]));
+  const edits = new Map<string, Transaction>();
+  const newRows: SheetTransactionRow[] = [];
+
+  for (const row of rows) {
+    const current = byId.get(row.id);
+    if (!current) {
+      newRows.push(row);
+      continue;
+    }
+    if (current.status === 'CANCELLED') continue;
+
+    const nextDirection: Direction = row.amount < 0 ? 'INCOME' : 'EXPENSE';
+    const nextCents = toCents(Math.abs(row.amount));
+    const nextStatus = sheetStatusToTransactionStatus(row.status);
+    const nextDescription = row.description.trim();
+    const nextCategory = row.category.trim() || 'Outros';
+
+    const currentCents =
+      typeof current.amountCents === 'number' ? current.amountCents : toCents(current.amount);
+
+    const changed =
+      current.date !== row.date ||
+      current.description !== nextDescription ||
+      current.category !== nextCategory ||
+      currentCents !== nextCents ||
+      current.direction !== nextDirection ||
+      current.status !== nextStatus;
+
+    if (!changed) continue;
+
+    edits.set(current.id, {
+      ...current,
+      date: row.date,
+      description: nextDescription,
+      category: nextCategory,
+      amountCents: nextCents,
+      amount: fromCents(nextCents),
+      direction: nextDirection,
+      status: nextStatus,
+    });
+  }
+
+  return {
+    nextTransactions: existing.map((t) => edits.get(t.id) ?? t),
+    updatedCount: edits.size,
+    newRows,
+  };
+}
+
+
+##### PASSO 5 - DIFF: src/App.tsx
+
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -120,7 +120,8 @@
+ import { MobileBottomNav } from './components/MobileBottomNav';
+ import { TransactionModal } from './components/TransactionModal';
+ import { CloudSheetModal } from './components/CloudSheetModal';
+-import type { SheetTransactionRow } from './services/googleSheetsSyncService';
++import type { SheetSyncOutcome, SheetTransactionRow } from './services/googleSheetsSyncService';
++import { applySheetEditsToTransactions } from './domain/sync/sheetMerge';
+ import { DashboardView } from './components/DashboardView';
+ import { CpfView } from './components/CpfView';
+ import { CnpjView } from './components/CnpjView';
+@@ -1746,7 +1747,9 @@
+ 
+   const handleCommitSpreadsheetImport = (
+     items: Omit<Transaction, 'id'>[],
+-    meta: { fileName: string; batchFingerprint: string; accountId: string }
++    meta: { fileName: string; batchFingerprint: string; accountId: string },
++    baseTransactions: Transaction[] = transactions,
++    editedCount = 0
+   ): { acceptedCount: number; skippedDuplicatesCount: number } => {
+     const withBatch = items.map((item) => ({
+       ...item,
+@@ -1754,20 +1757,21 @@
+     }));
+     const { accepted, reconciledTransactions, skippedDuplicatesCount } = reconcileImportBatch(
+       withBatch,
+-      transactions
++      baseTransactions
+     );
+ 
+     const reconciledMap = new Map(reconciledTransactions.map((t) => [t.id, t]));
+-    const nextTransactions =
+-      accepted.length > 0 || reconciledTransactions.length > 0
+-        ? [
+-            ...accepted,
+-            ...transactions.map((t) => reconciledMap.get(t.id) ?? t),
+-          ]
+-        : transactions;
++    const hasChanges =
++      accepted.length > 0 || reconciledTransactions.length > 0 || editedCount > 0;
++    const nextTransactions = hasChanges
++      ? [
++          ...accepted,
++          ...baseTransactions.map((t) => reconciledMap.get(t.id) ?? t),
++        ]
++      : baseTransactions;
+ 
+     let nextAuditLogs = auditLogs;
+-    if (accepted.length > 0 || reconciledTransactions.length > 0) {
++    if (hasChanges) {
+       const totalCents = accepted.reduce(
+         (sum, tx) => addMoney(sum, getTransactionAmountCents(tx)),
+         cents(0)
+@@ -1779,11 +1783,11 @@
+         entityId: meta.accountId,
+         actor: currentUser?.displayName || currentUser?.email || 'Usuário',
+         timestamp: new Date().toISOString(),
+-        reason: `Planilha "${meta.fileName}" importada: ${accepted.length} novo(s), ${reconciledTransactions.length} conciliado(s), ${skippedDuplicatesCount} duplicata(s) ignorada(s).`,
++        reason: `Planilha "${meta.fileName}" importada: ${accepted.length} novo(s), ${editedCount} editado(s), ${reconciledTransactions.length} conciliado(s), ${skippedDuplicatesCount} duplicata(s) ignorada(s).`,
+         amountCents: totalCents,
+         previousState: {
+           accountId: meta.accountId,
+-          transactionCountBefore: transactions.length,
++          transactionCountBefore: baseTransactions.length,
+         },
+         nextState: {
+           fileName: meta.fileName,
+@@ -1805,6 +1809,7 @@
+ 
+     const parts: string[] = [];
+     if (accepted.length > 0) parts.push(`${accepted.length} lançamento(s) importado(s)`);
++    if (editedCount > 0) parts.push(`${editedCount} lançamento(s) atualizado(s) pela planilha`);
+     if (reconciledTransactions.length > 0) {
+       parts.push(`${reconciledTransactions.length} agendamento(s) conciliado(s)`);
+     }
+@@ -1836,12 +1841,20 @@
+     }));
+   }, [transactions]);
+ 
+-  const handleSyncTransactionsFromCloudSheet = async (rows: SheetTransactionRow[]) => {
+-    if (!rows || rows.length === 0) return;
++  const handleSyncTransactionsFromCloudSheet = async (
++    rows: SheetTransactionRow[]
++  ): Promise<SheetSyncOutcome> => {
++    if (!rows || rows.length === 0) {
++      return { updatedCount: 0, createdCount: 0, duplicatesCount: 0 };
++    }
+     const defaultAccount = accounts[0];
+     const defaultCard = creditCards[0];
+ 
+-    const mappedItems: Omit<Transaction, 'id'>[] = rows.map((r) => {
++    // 1) Edições em lançamentos que já existem (casadas pelo ID da planilha)
++    const merge = applySheetEditsToTransactions(transactions, rows);
++
++    // 2) Linhas novas seguem o fluxo normal de importação (com proteção contra duplicatas)
++    const mappedItems: Omit<Transaction, 'id'>[] = merge.newRows.map((r) => {
+       const isCard = Boolean(r.creditCardId || (!r.accountId && defaultCard));
+       const targetCard = r.creditCardId ? creditCards.find((c) => c.id === r.creditCardId) : defaultCard;
+       const targetAcc = r.accountId ? accounts.find((a) => a.id === r.accountId) : defaultAccount;
+@@ -1870,15 +1883,26 @@
+       };
+     });
+ 
+-    const res = handleCommitSpreadsheetImport(mappedItems, {
+-      fileName: 'Google Sheets (Nuvem)',
+-      batchFingerprint: `gsheet-cloud-${todayLocal()}`,
+-      accountId: defaultAccount?.id || 'cloud-sheet',
+-    });
++    const res = handleCommitSpreadsheetImport(
++      mappedItems,
++      {
++        fileName: 'Google Sheets (Nuvem)',
++        batchFingerprint: `gsheet-cloud-${todayLocal()}`,
++        accountId: defaultAccount?.id || 'cloud-sheet',
++      },
++      merge.nextTransactions,
++      merge.updatedCount
++    );
+ 
+     setStorageWarning(
+-      `Sincronização concluída: ${res.acceptedCount} novo(s) lançamento(s) importado(s) e ${res.skippedDuplicatesCount} duplicado(s) ignorado(s).`
++      `Sincronização concluída: ${merge.updatedCount} atualizado(s), ${res.acceptedCount} novo(s) e ${res.skippedDuplicatesCount} duplicado(s) ignorado(s).`
+     );
++
++    return {
++      updatedCount: merge.updatedCount,
++      createdCount: res.acceptedCount,
++      duplicatesCount: res.skippedDuplicatesCount,
++    };
+   };
+ 
+   const handleAddCategoryRule = (rule: Omit<CategoryRule, 'id' | 'createdAt'>) => {
+
+
+##### PASSO 6 - ARQUIVO COMPLETO (substituir): src/components/CloudSheetModal.tsx
+
+import React, { useState } from 'react';
+import {
+  authorizeGoogleSheets,
+  createMasterSpreadsheet,
+  extractSpreadsheetId,
+  pullFromGoogleSheetDetailed,
+  pushBackupToGoogleSheet,
+  SheetConflictError,
+  SheetSyncOutcome,
+  SheetTransactionRow,
+} from '../services/googleSheetsSyncService';
+import { openGoogleDrivePicker } from '../services/googleWorkspace';
+import {
+  AlertCircle,
+  CheckCircle2,
+  ExternalLink,
+  FilePlus,
+  FileSpreadsheet,
+  FolderOpen,
+  Loader2,
+  RefreshCw,
+  UploadCloud,
+  X,
+} from 'lucide-react';
+
+export interface CloudSheetModalProps {
+  isOpen?: boolean;
+  onClose?: () => void;
+  spreadsheetId?: string; // Ex: "1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms"
+  onSaveSpreadsheetId?: (id: string) => void;
+  currentTransactions: SheetTransactionRow[];
+  onSyncTransactions: (updatedRows: SheetTransactionRow[]) => Promise<SheetSyncOutcome | void>;
+}
+
+export function CloudSheetModal({
+  isOpen = true,
+  onClose,
+  spreadsheetId: initialSpreadsheetId = '',
+  onSaveSpreadsheetId,
+  currentTransactions,
+  onSyncTransactions,
+}: CloudSheetModalProps) {
+  const [spreadsheetInput, setSpreadsheetInput] = useState(initialSpreadsheetId);
+  const [activeSpreadsheetId, setActiveSpreadsheetId] = useState(
+    extractSpreadsheetId(initialSpreadsheetId)
+  );
+  const [loading, setLoading] = useState(false);
+  const [conflict, setConflict] = useState(false);
+  const [statusMsg, setStatusMsg] = useState<{ text: string; type: 'success' | 'error' | 'info' } | null>(
+    null
+  );
+
+  if (!isOpen) return null;
+
+  const linkSpreadsheet = (id: string, message: string) => {
+    setSpreadsheetInput(id);
+    setActiveSpreadsheetId(id);
+    onSaveSpreadsheetId?.(id);
+    setConflict(false);
+    setStatusMsg({ text: message, type: 'success' });
+  };
+
+  // Cria a Planilha Mestre no Drive do usuário (abas: Colar_Extrato, Transacoes, LEIA-ME)
+  const handleCreateMaster = async () => {
+    setLoading(true);
+    setStatusMsg({ text: 'Criando a planilha mestre no seu Google Drive...', type: 'info' });
+    try {
+      const created = await createMasterSpreadsheet();
+      linkSpreadsheet(
+        created.spreadsheetId,
+        'Planilha mestre criada e vinculada. Clique em "Salvar no Drive" para enviar seus lançamentos.'
+      );
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Falha ao criar a planilha.';
+      setStatusMsg({ text: `Erro: ${msg}`, type: 'error' });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Escolher uma planilha existente pelo Google Picker (libera o acesso do app a esse arquivo)
+  const handleChooseFromDrive = async () => {
+    setLoading(true);
+    setStatusMsg({ text: 'Abrindo o seletor do Google Drive...', type: 'info' });
+    try {
+      const token = await authorizeGoogleSheets();
+      const picked = await openGoogleDrivePicker(token);
+      if (!picked) {
+        setStatusMsg(null);
+        return;
+      }
+      if (picked.mimeType !== 'application/vnd.google-apps.spreadsheet') {
+        setStatusMsg({
+          text: 'Escolha uma Planilha Google. Se for um arquivo .xlsx, abra no Drive e use "Salvar como Planilha Google".',
+          type: 'error',
+        });
+        return;
+      }
+      linkSpreadsheet(picked.id, `Planilha "${picked.name}" vinculada com sucesso.`);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Falha ao abrir o Google Drive.';
+      setStatusMsg({ text: `Erro: ${msg}`, type: 'error' });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleApplySpreadsheetId = () => {
+    const clean = extractSpreadsheetId(spreadsheetInput);
+    if (!clean) {
+      setStatusMsg({ text: 'Informe um ID ou link válido de planilha Google.', type: 'error' });
+      return;
+    }
+    linkSpreadsheet(clean, `Planilha vinculada (ID: ${clean}). Se der erro de permissão, use "Escolher no Drive".`);
+  };
+
+  // Atualiza o sistema com o que você alterou na planilha
+  const handlePullUpdates = async () => {
+    const targetId = activeSpreadsheetId || extractSpreadsheetId(spreadsheetInput);
+    if (!targetId) {
+      setStatusMsg({ text: 'Informe a planilha do Google antes de sincronizar.', type: 'error' });
+      return;
+    }
+
+    setLoading(true);
+    setConflict(false);
+    setStatusMsg({ text: 'Lendo alterações da planilha...', type: 'info' });
+    try {
+      const { rows, rejected } = await pullFromGoogleSheetDetailed(targetId);
+      const outcome = await onSyncTransactions(rows);
+      const summary = outcome
+        ? `${outcome.updatedCount} atualizado(s), ${outcome.createdCount} novo(s), ${outcome.duplicatesCount} duplicado(s) ignorado(s)`
+        : `${rows.length} linha(s) lida(s)`;
+      const rejectedText =
+        rejected.length > 0
+          ? ` ${rejected.length} linha(s) ignorada(s): ${rejected
+              .slice(0, 3)
+              .map((r) => `linha ${r.rowNumber} (${r.reason})`)
+              .join('; ')}${rejected.length > 3 ? '…' : ''}.`
+          : '';
+      setStatusMsg({
+        text: `Sincronizado! ${summary}.${rejectedText}`,
+        type: rejected.length > 0 ? 'info' : 'success',
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Falha ao sincronizar planilha.';
+      setStatusMsg({ text: `Erro: ${msg}`, type: 'error' });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Salva os lançamentos do sistema na planilha do Google Drive
+  const handleBackupToDrive = async (force = false) => {
+    const targetId = activeSpreadsheetId || extractSpreadsheetId(spreadsheetInput);
+    if (!targetId) {
+      setStatusMsg({ text: 'Informe a planilha do Google antes de enviar.', type: 'error' });
+      return;
+    }
+
+    setLoading(true);
+    setStatusMsg({ text: 'Enviando para o Google Drive...', type: 'info' });
+    try {
+      await pushBackupToGoogleSheet(targetId, currentTransactions, undefined, { force });
+      setConflict(false);
+      setStatusMsg({
+        text: `${currentTransactions.length} lançamentos salvos com sucesso no Google Sheets!`,
+        type: 'success',
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Falha ao enviar para o Drive.';
+      setConflict(err instanceof SheetConflictError);
+      setStatusMsg({ text: `Erro: ${msg}`, type: 'error' });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
+      <div className="flex flex-col w-full max-w-4xl max-h-[92vh] bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
+        {/* Header */}
+        <div className="flex items-center justify-between p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 grid place-items-center">
+              <FileSpreadsheet size={22} />
+            </div>
+            <div>
+              <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                Planilha na Nuvem & Backup Google Drive
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Edite na nuvem, puxe alterações para o sistema ou salve backups com 1 toque
+              </p>
+            </div>
+          </div>
+
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-9 h-9 rounded-lg grid place-items-center text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              aria-label="Fechar"
+            >
+              <X size={18} />
+            </button>
+          )}
+        </div>
+
+        {/* Controls & Configuration Bar */}
+        <div className="p-4 sm:p-5 space-y-3 border-b border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900">
+          <div className="flex flex-col md:flex-row items-stretch md:items-center gap-3">
+            <div className="flex-1 flex gap-2">
+              <input
+                type="text"
+                value={spreadsheetInput}
+                onChange={(e) => setSpreadsheetInput(e.target.value)}
+                placeholder="Cole o Link ou ID da Planilha Google (ex: 1BxiMVs0XRA5...)"
+                className="flex-1 px-3.5 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              />
+              <button
+                type="button"
+                onClick={handleApplySpreadsheetId}
+                className="px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-lg cursor-pointer whitespace-nowrap transition-colors"
+              >
+                Vincular
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                onClick={() => void handleCreateMaster()}
+                disabled={loading}
+                className="flex-1 sm:flex-none px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-50 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <FilePlus size={14} />
+                Criar planilha mestre
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleChooseFromDrive()}
+                disabled={loading}
+                className="flex-1 sm:flex-none px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-50 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <FolderOpen size={14} />
+                Escolher no Drive
+              </button>
+
+              <button
+                type="button"
+                onClick={handlePullUpdates}
+                disabled={loading || !activeSpreadsheetId}
+                className="flex-1 sm:flex-none px-3.5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg disabled:opacity-50 flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-sm"
+              >
+                {loading ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
+                Atualizar Sistema (Puxar)
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleBackupToDrive(false)}
+                disabled={loading || !activeSpreadsheetId}
+                className="flex-1 sm:flex-none px-3.5 py-2 text-xs font-bold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-50 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <UploadCloud size={14} />
+                Salvar no Drive (Enviar)
+              </button>
+
+              {activeSpreadsheetId && (
+                <a
+                  href={`https://docs.google.com/spreadsheets/d/${activeSpreadsheetId}/edit`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="p-2 text-slate-500 hover:text-emerald-600 dark:hover:text-emerald-400 rounded-lg border border-slate-200 dark:border-slate-700 grid place-items-center transition-colors"
+                  title="Abrir no Google Sheets em nova aba"
+                >
+                  <ExternalLink size={15} />
+                </a>
+              )}
+            </div>
+          </div>
+
+          {statusMsg && (
+            <div
+              className={`flex items-center gap-2 px-3.5 py-2.5 text-xs font-medium rounded-lg border ${
+                statusMsg.type === 'success'
+                  ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200 border-emerald-200 dark:border-emerald-800'
+                  : statusMsg.type === 'error'
+                    ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200 border-rose-200 dark:border-rose-800'
+                    : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+              }`}
+            >
+              {statusMsg.type === 'success' ? (
+                <CheckCircle2 size={15} className="shrink-0 text-emerald-600" />
+              ) : statusMsg.type === 'error' ? (
+                <AlertCircle size={15} className="shrink-0 text-rose-600" />
+              ) : (
+                <RefreshCw size={15} className="shrink-0 text-slate-500 animate-spin" />
+              )}
+              <span>{statusMsg.text}</span>
+            </div>
+          )}
+
+          {conflict && (
+            <button
+              type="button"
+              onClick={() => void handleBackupToDrive(true)}
+              disabled={loading}
+              className="text-xs font-semibold text-rose-700 dark:text-rose-300 underline underline-offset-2 disabled:opacity-50 cursor-pointer"
+            >
+              Enviar mesmo assim (sobrescreve a planilha)
+            </button>
+          )}
+        </div>
+
+        {/* Embedded Google Sheet or Empty State */}
+        <div className="flex-1 p-4 sm:p-5 overflow-auto bg-slate-100/50 dark:bg-slate-950/40 min-h-[350px]">
+          {activeSpreadsheetId ? (
+            <div className="w-full h-[520px] rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-inner">
+              <iframe
+                src={`https://docs.google.com/spreadsheets/d/${activeSpreadsheetId}/edit?rm=minimal`}
+                className="w-full h-full border-0"
+                title="Planilha Google Sheets Finance IA"
+                allow="clipboard-read; clipboard-write"
+              />
+            </div>
+          ) : (
+            <div className="h-64 flex flex-col items-center justify-center text-center p-6 bg-white dark:bg-slate-900 rounded-xl border border-dashed border-slate-300 dark:border-slate-700">
+              <FileSpreadsheet size={40} className="text-slate-300 dark:text-slate-600 mb-2" />
+              <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
+                Nenhuma planilha vinculada no momento
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-md">
+                Clique em <strong>Criar planilha mestre</strong> para o app criar a planilha no seu
+                Drive, ou em <strong>Escolher no Drive</strong> para usar uma que você já tem.
+              </p>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+
+##### PASSO 7 - DIFF: src/components/GmailStatementsTab.tsx
+
+--- a/src/components/GmailStatementsTab.tsx
++++ b/src/components/GmailStatementsTab.tsx
+@@ -175,7 +175,7 @@
+   const { hideValues } = usePrivacy();
+   const activeAccounts = useMemo(() => accounts.filter((a) => !a.archived), [accounts]);
+ 
+-  const [token, setToken] = useState<string | null>(() => getWorkspaceAccessToken());
++  const [token, setToken] = useState<string | null>(() => getWorkspaceAccessToken({ needGmail: true }));
+   const [query, setQuery] = useState('');
+   const [messages, setMessages] = useState<GmailMessageSummary[]>([]);
+   const [selectedDetail, setSelectedDetail] = useState<GmailMessageDetail | null>(null);
+@@ -230,7 +230,8 @@
+     setErrorMsg('');
+     setStatusMsg('');
+     try {
+-      const auth = await signInWithGoogleWorkspace();
++      // Gmail (somente leitura) é pedido só aqui, não no login padrão.
++      const auth = await signInWithGoogleWorkspace({ includeGmail: true });
+       setToken(auth.accessToken);
+       await loadStatements(auth.accessToken, query);
+     } catch (err) {
+
+
+##### PASSO 8 - DIFF: src/components/cards/CardSpreadsheetViews.tsx
+
+--- a/src/components/cards/CardSpreadsheetViews.tsx
++++ b/src/components/cards/CardSpreadsheetViews.tsx
+@@ -22,6 +22,7 @@
+ import {
+   getWorkspaceAccessToken,
+   signInWithGoogleWorkspace,
++  updateExcelInGoogleDrive,
+   uploadExcelToGoogleDrive,
+ } from '../../services/googleWorkspace';
+ import { BankLogo } from '../BankLogo';
+@@ -195,7 +196,32 @@
+           filters: tableFilters,
+           year,
+         });
+-        const uploaded = await uploadExcelToGoogleDrive(token, fileName, bytes);
++        // Reaproveita o mesmo arquivo no Drive (atualiza) em vez de criar uma cópia a cada exportação.
++        const storageKey = `finance_ia_drive_xlsx:${card.id}:${year}`;
++        let existingId: string | null = driveFileId;
++        if (!existingId) {
++          try {
++            existingId = localStorage.getItem(storageKey);
++          } catch {
++            existingId = null;
++          }
++        }
++        let uploaded: { id: string; name?: string };
++        if (existingId) {
++          try {
++            uploaded = await updateExcelInGoogleDrive(token, existingId, bytes);
++          } catch {
++            // Arquivo apagado ou sem acesso: cria um novo.
++            uploaded = await uploadExcelToGoogleDrive(token, fileName, bytes);
++          }
++        } else {
++          uploaded = await uploadExcelToGoogleDrive(token, fileName, bytes);
++        }
++        try {
++          localStorage.setItem(storageKey, uploaded.id);
++        } catch {
++          // armazenamento indisponível
++        }
+         setDriveFileId(uploaded.id);
+         setExportStatus(`Planilha "${fileName}" salva no seu Google Drive com sucesso.`);
+       } catch (err) {
+
+
+##### PASSO 9 - ARQUIVO COMPLETO (novo): src/domain/sync/__tests__/sheetSync.test.ts
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Transaction } from '../../../types';
+import { toCents } from '../../money/money';
+
+vi.mock('../../../services/googleWorkspace', () => ({
+  getWorkspaceAccessToken: () => 'token-teste',
+  signInWithGoogleWorkspace: vi.fn(),
+  clearWorkspaceToken: vi.fn(),
+}));
+
+import {
+  normalizeSheetDate,
+  parseMoney,
+  pullFromGoogleSheetDetailed,
+  pushBackupToGoogleSheet,
+  SheetConflictError,
+  type SheetTransactionRow,
+} from '../../../services/googleSheetsSyncService';
+import { applySheetEditsToTransactions } from '../sheetMerge';
+
+describe('parseMoney', () => {
+  it.each([
+    [1234.56, 1234.56],
+    ['1234,56', 1234.56],
+    ['1.234,56', 1234.56],
+    ['R$ 1.234,56', 1234.56],
+    ['-R$ 89,90', -89.9],
+    ['(89,90)', -89.9],
+    ['1234.56', 1234.56],
+    ['1.234', 1234],
+    ['89,9', 89.9],
+    ['1,234.56', 1234.56],
+  ])('interpreta %s como %s', (input, expected) => {
+    expect(parseMoney(input)).toBe(expected);
+  });
+
+  it.each(['', '   ', 'abc', '12-03', 'R$', null, undefined, NaN])(
+    'rejeita %s (nunca vira 0 em silêncio)',
+    (input) => {
+      expect(parseMoney(input as unknown)).toBeNull();
+    }
+  );
+});
+
+describe('normalizeSheetDate', () => {
+  it('aceita ISO, dd/mm/aaaa, dd/mm/aa e número serial', () => {
+    expect(normalizeSheetDate('2026-03-20')).toBe('2026-03-20');
+    expect(normalizeSheetDate('20/03/2026')).toBe('2026-03-20');
+    expect(normalizeSheetDate('5/3/26')).toBe('2026-03-05');
+    const serial =
+      (Date.UTC(2026, 2, 20) - Date.UTC(1899, 11, 30)) / 86400000;
+    expect(normalizeSheetDate(serial)).toBe('2026-03-20');
+  });
+
+  it('rejeita datas inválidas', () => {
+    expect(normalizeSheetDate('31/02/2026')).toBe('');
+    expect(normalizeSheetDate('ontem')).toBe('');
+    expect(normalizeSheetDate('')).toBe('');
+  });
+});
+
+const baseTx = (over: Partial<Transaction> = {}): Transaction =>
+  ({
+    id: 'tr_1',
+    entityId: 'CPF',
+    accountId: 'acc1',
+    date: '2026-03-10',
+    description: 'Mercado',
+    category: 'Alimentação',
+    account: 'Conta',
+    amount: 100,
+    amountCents: toCents(100),
+    direction: 'EXPENSE',
+    status: 'CONFIRMED',
+    origin: 'MANUAL',
+    ...over,
+  }) as Transaction;
+
+const row = (over: Partial<SheetTransactionRow> = {}): SheetTransactionRow => ({
+  id: 'tr_1',
+  date: '2026-03-10',
+  description: 'Mercado',
+  category: 'Alimentação',
+  amount: 100,
+  status: 'paid',
+  updatedAt: '2026-03-10',
+  ...over,
+});
+
+describe('applySheetEditsToTransactions', () => {
+  it('não altera nada quando a planilha é igual ao app', () => {
+    const r = applySheetEditsToTransactions([baseTx()], [row()]);
+    expect(r.updatedCount).toBe(0);
+    expect(r.newRows).toHaveLength(0);
+  });
+
+  it('aplica edição de descrição, categoria, valor, data e status por ID', () => {
+    const r = applySheetEditsToTransactions(
+      [baseTx(), baseTx({ id: 'tr_2', description: 'Outro' })],
+      [
+        row({
+          description: 'Supermercado Central',
+          category: 'Mercado',
+          amount: 123.45,
+          date: '2026-03-12',
+          status: 'pending',
+        }),
+      ]
+    );
+    expect(r.updatedCount).toBe(1);
+    const edited = r.nextTransactions.find((t) => t.id === 'tr_1')!;
+    expect(edited.description).toBe('Supermercado Central');
+    expect(edited.category).toBe('Mercado');
+    expect(edited.amount).toBe(123.45);
+    expect(edited.amountCents).toBe(12345);
+    expect(edited.date).toBe('2026-03-12');
+    expect(edited.status).toBe('PENDING');
+    expect(r.nextTransactions.find((t) => t.id === 'tr_2')!.description).toBe('Outro');
+  });
+
+  it('valor negativo vira receita', () => {
+    const r = applySheetEditsToTransactions([baseTx()], [row({ amount: -100 })]);
+    expect(r.nextTransactions[0].direction).toBe('INCOME');
+    expect(r.nextTransactions[0].amount).toBe(100);
+  });
+
+  it('IDs desconhecidos vão para newRows e cancelados não são reativados', () => {
+    const r = applySheetEditsToTransactions(
+      [baseTx({ status: 'CANCELLED' })],
+      [row({ description: 'Tentando reativar' }), row({ id: 'sheet_abc', description: 'Nova' })]
+    );
+    expect(r.updatedCount).toBe(0);
+    expect(r.nextTransactions[0].status).toBe('CANCELLED');
+    expect(r.newRows.map((n) => n.id)).toEqual(['sheet_abc']);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Fluxo com fetch simulado
+// ---------------------------------------------------------------------------
+
+type Call = { url: string; method: string; body?: string };
+
+function installFetch(handler: (c: Call) => unknown) {
+  const calls: Call[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      const call: Call = {
+        url: String(url),
+        method: init?.method || 'GET',
+        body: typeof init?.body === 'string' ? init.body : undefined,
+      };
+      calls.push(call);
+      const payload = handler(call);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => payload,
+      } as Response;
+    })
+  );
+  return calls;
+}
+
+function installLocalStorage() {
+  const store = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+    removeItem: (k: string) => void store.delete(k),
+  });
+}
+
+describe('pull/push com Google Sheets', () => {
+  beforeEach(() => installLocalStorage());
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('lê com UNFORMATTED_VALUE, rejeita linhas inválidas e gera ID determinístico', async () => {
+    const calls = installFetch((c) => {
+      if (c.url.includes('/drive/v3/files/')) return { modifiedTime: 'T1' };
+      return {
+        values: [
+          ['tr_1', '2026-03-10', 'Mercado', 'Alimentação', 123.45, '', 'acc1', 'paid', ''],
+          ['', 46101, 'Linha nova', 'Lazer', 'R$ 1.234,56', '', '', 'pending', ''],
+          ['tr_9', 'data ruim', 'X', 'Y', 10, '', '', 'paid', ''],
+          ['tr_10', '2026-03-11', 'Y', 'Z', 'abc', '', '', 'paid', ''],
+          ['', '', '', '', '', '', '', '', ''],
+        ],
+      };
+    });
+
+    const first = await pullFromGoogleSheetDetailed('1AbC_def-123');
+    const second = await pullFromGoogleSheetDetailed('1AbC_def-123');
+
+    expect(calls.some((c) => c.url.includes('valueRenderOption=UNFORMATTED_VALUE'))).toBe(true);
+    expect(first.rows).toHaveLength(2);
+    expect(first.rows[0].amount).toBe(123.45);
+    expect(first.rows[1].amount).toBe(1234.56);
+    expect(first.rows[1].id.startsWith('sheet_')).toBe(true);
+    expect(first.rows[1].id).toBe(second.rows[1].id); // reimportar não duplica
+    expect(first.rejected.map((r) => r.rowNumber)).toEqual([4, 5]);
+  });
+
+  it('acusa conflito quando a planilha mudou na nuvem e permite forçar', async () => {
+    let modified = 'T1';
+    const calls = installFetch((c) => {
+      if (c.url.includes('/drive/v3/files/')) return { modifiedTime: modified };
+      if (c.method === 'GET' && c.url.includes('fields=sheets.properties.title')) {
+        return { sheets: [{ properties: { title: 'Transacoes' } }] };
+      }
+      if (c.url.includes('/values/') && c.method === 'GET') return { values: [] };
+      return {};
+    });
+
+    await pullFromGoogleSheetDetailed('1AbC_def-123'); // grava T1
+    modified = 'T2'; // alguém editou na nuvem
+
+    await expect(pushBackupToGoogleSheet('1AbC_def-123', [row()])).rejects.toBeInstanceOf(
+      SheetConflictError
+    );
+    expect(calls.some((c) => c.method === 'PUT')).toBe(false);
+
+    await pushBackupToGoogleSheet('1AbC_def-123', [row()], undefined, { force: true });
+    const put = calls.findIndex((c) => c.method === 'PUT');
+    const clear = calls.findIndex((c) => c.url.includes(':clear'));
+    expect(put).toBeGreaterThan(-1);
+    expect(clear).toBeGreaterThan(put); // escreve primeiro, limpa a sobra depois
+    expect(calls[put].url).toContain('valueInputOption=RAW');
+    expect(JSON.parse(calls[put].body!).values[0][0]).toBe('ID');
+  });
+
+  it('na primeira vez não sobrescreve planilha que já tem dados não importados', async () => {
+    installFetch((c) => {
+      if (c.url.includes('/drive/v3/files/')) return { modifiedTime: 'T1' };
+      if (c.url.includes('/values/') && c.method === 'GET') return { values: [['tr_x']] };
+      return {};
+    });
+    await expect(pushBackupToGoogleSheet('1NovaPlanilha', [row()])).rejects.toBeInstanceOf(
+      SheetConflictError
+    );
+  });
+});
+
+
+##### PASSO 10 - COMANDOS DE VERIFICAÇÃO
+
+npm run lint
+npm test
+npm run build

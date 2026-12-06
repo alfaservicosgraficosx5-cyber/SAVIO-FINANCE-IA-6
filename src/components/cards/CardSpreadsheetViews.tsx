@@ -22,6 +22,7 @@ import { usePrivacy } from '../../contexts/PrivacyContext';
 import {
   getWorkspaceAccessToken,
   signInWithGoogleWorkspace,
+  updateExcelInGoogleDrive,
   uploadExcelToGoogleDrive,
 } from '../../services/googleWorkspace';
 import { BankLogo } from '../BankLogo';
@@ -195,7 +196,32 @@ export const CardSpreadsheetViews: React.FC<CardSpreadsheetViewsProps> = ({
           filters: tableFilters,
           year,
         });
-        const uploaded = await uploadExcelToGoogleDrive(token, fileName, bytes);
+        // Reaproveita o mesmo arquivo no Drive (atualiza) em vez de criar uma cópia a cada exportação.
+        const storageKey = `finance_ia_drive_xlsx:${card.id}:${year}`;
+        let existingId: string | null = driveFileId;
+        if (!existingId) {
+          try {
+            existingId = localStorage.getItem(storageKey);
+          } catch {
+            existingId = null;
+          }
+        }
+        let uploaded: { id: string; name?: string };
+        if (existingId) {
+          try {
+            uploaded = await updateExcelInGoogleDrive(token, existingId, bytes);
+          } catch {
+            // Arquivo apagado ou sem acesso: cria um novo.
+            uploaded = await uploadExcelToGoogleDrive(token, fileName, bytes);
+          }
+        } else {
+          uploaded = await uploadExcelToGoogleDrive(token, fileName, bytes);
+        }
+        try {
+          localStorage.setItem(storageKey, uploaded.id);
+        } catch {
+          // armazenamento indisponível
+        }
         setDriveFileId(uploaded.id);
         setExportStatus(`Planilha "${fileName}" salva no seu Google Drive com sucesso.`);
       } catch (err) {

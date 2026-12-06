@@ -1,16 +1,23 @@
 import React, { useState } from 'react';
 import {
+  authorizeGoogleSheets,
+  createMasterSpreadsheet,
   extractSpreadsheetId,
-  pullFromGoogleSheet,
+  pullFromGoogleSheetDetailed,
   pushBackupToGoogleSheet,
+  SheetConflictError,
+  SheetSyncOutcome,
   SheetTransactionRow,
 } from '../services/googleSheetsSyncService';
+import { openGoogleDrivePicker } from '../services/googleWorkspace';
 import {
   AlertCircle,
+  ArrowRight,
   CheckCircle2,
-  Download,
   ExternalLink,
+  FilePlus,
   FileSpreadsheet,
+  FolderOpen,
   Loader2,
   RefreshCw,
   UploadCloud,
@@ -22,8 +29,9 @@ export interface CloudSheetModalProps {
   onClose?: () => void;
   spreadsheetId?: string; // Ex: "1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms"
   onSaveSpreadsheetId?: (id: string) => void;
+  onOpenFullHub?: () => void;
   currentTransactions: SheetTransactionRow[];
-  onSyncTransactions: (updatedRows: SheetTransactionRow[]) => Promise<void>;
+  onSyncTransactions: (updatedRows: SheetTransactionRow[]) => Promise<SheetSyncOutcome | void>;
 }
 
 export function CloudSheetModal({
@@ -31,6 +39,7 @@ export function CloudSheetModal({
   onClose,
   spreadsheetId: initialSpreadsheetId = '',
   onSaveSpreadsheetId,
+  onOpenFullHub,
   currentTransactions,
   onSyncTransactions,
 }: CloudSheetModalProps) {
@@ -38,13 +47,66 @@ export function CloudSheetModal({
   const [activeSpreadsheetId, setActiveSpreadsheetId] = useState(
     extractSpreadsheetId(initialSpreadsheetId)
   );
-  const [rangeInput, setRangeInput] = useState('Transacoes!A2:I');
   const [loading, setLoading] = useState(false);
+  const [conflict, setConflict] = useState(false);
   const [statusMsg, setStatusMsg] = useState<{ text: string; type: 'success' | 'error' | 'info' } | null>(
     null
   );
 
   if (!isOpen) return null;
+
+  const linkSpreadsheet = (id: string, message: string) => {
+    setSpreadsheetInput(id);
+    setActiveSpreadsheetId(id);
+    onSaveSpreadsheetId?.(id);
+    setConflict(false);
+    setStatusMsg({ text: message, type: 'success' });
+  };
+
+  // Cria a Planilha Mestre no Drive do usuário (abas: Colar_Extrato, Transacoes, LEIA-ME)
+  const handleCreateMaster = async () => {
+    setLoading(true);
+    setStatusMsg({ text: 'Criando a planilha mestre no seu Google Drive...', type: 'info' });
+    try {
+      const created = await createMasterSpreadsheet();
+      linkSpreadsheet(
+        created.spreadsheetId,
+        'Planilha mestre criada e vinculada. Clique em "Salvar no Drive" para enviar seus lançamentos.'
+      );
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Falha ao criar a planilha.';
+      setStatusMsg({ text: `Erro: ${msg}`, type: 'error' });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Escolher uma planilha existente pelo Google Picker (libera o acesso do app a esse arquivo)
+  const handleChooseFromDrive = async () => {
+    setLoading(true);
+    setStatusMsg({ text: 'Abrindo o seletor do Google Drive...', type: 'info' });
+    try {
+      const token = await authorizeGoogleSheets();
+      const picked = await openGoogleDrivePicker(token);
+      if (!picked) {
+        setStatusMsg(null);
+        return;
+      }
+      if (picked.mimeType !== 'application/vnd.google-apps.spreadsheet') {
+        setStatusMsg({
+          text: 'Escolha uma Planilha Google. Se for um arquivo .xlsx, abra no Drive e use "Salvar como Planilha Google".',
+          type: 'error',
+        });
+        return;
+      }
+      linkSpreadsheet(picked.id, `Planilha "${picked.name}" vinculada com sucesso.`);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Falha ao abrir o Google Drive.';
+      setStatusMsg({ text: `Erro: ${msg}`, type: 'error' });
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleApplySpreadsheetId = () => {
     const clean = extractSpreadsheetId(spreadsheetInput);
@@ -52,9 +114,7 @@ export function CloudSheetModal({
       setStatusMsg({ text: 'Informe um ID ou link válido de planilha Google.', type: 'error' });
       return;
     }
-    setActiveSpreadsheetId(clean);
-    onSaveSpreadsheetId?.(clean);
-    setStatusMsg({ text: `Planilha vinculada com sucesso (ID: ${clean}).`, type: 'info' });
+    linkSpreadsheet(clean, `Planilha vinculada (ID: ${clean}). Se der erro de permissão, use "Escolher no Drive".`);
   };
 
   // Atualiza o sistema com o que você alterou na planilha
@@ -66,13 +126,24 @@ export function CloudSheetModal({
     }
 
     setLoading(true);
+    setConflict(false);
     setStatusMsg({ text: 'Lendo alterações da planilha...', type: 'info' });
     try {
-      const rows = await pullFromGoogleSheet(targetId, rangeInput.trim() || 'Transacoes!A2:I');
-      await onSyncTransactions(rows);
+      const { rows, rejected } = await pullFromGoogleSheetDetailed(targetId);
+      const outcome = await onSyncTransactions(rows);
+      const summary = outcome
+        ? `${outcome.updatedCount} atualizado(s), ${outcome.createdCount} novo(s), ${outcome.duplicatesCount} duplicado(s) ignorado(s)`
+        : `${rows.length} linha(s) lida(s)`;
+      const rejectedText =
+        rejected.length > 0
+          ? ` ${rejected.length} linha(s) ignorada(s): ${rejected
+              .slice(0, 3)
+              .map((r) => `linha ${r.rowNumber} (${r.reason})`)
+              .join('; ')}${rejected.length > 3 ? '…' : ''}.`
+          : '';
       setStatusMsg({
-        text: `Sincronizado! ${rows.length} lançamentos lidos da planilha Google com sucesso.`,
-        type: 'success',
+        text: `Sincronizado! ${summary}.${rejectedText}`,
+        type: rejected.length > 0 ? 'info' : 'success',
       });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Falha ao sincronizar planilha.';
@@ -82,28 +153,26 @@ export function CloudSheetModal({
     }
   };
 
-  // Salva uma cópia de segurança do sistema na planilha do Google Drive
-  const handleBackupToDrive = async () => {
+  // Salva os lançamentos do sistema na planilha do Google Drive
+  const handleBackupToDrive = async (force = false) => {
     const targetId = activeSpreadsheetId || extractSpreadsheetId(spreadsheetInput);
     if (!targetId) {
-      setStatusMsg({ text: 'Informe a planilha do Google antes de enviar o backup.', type: 'error' });
+      setStatusMsg({ text: 'Informe a planilha do Google antes de enviar.', type: 'error' });
       return;
     }
 
     setLoading(true);
-    setStatusMsg({ text: 'Enviando backup para o Google Drive...', type: 'info' });
+    setStatusMsg({ text: 'Enviando para o Google Drive...', type: 'info' });
     try {
-      await pushBackupToGoogleSheet(
-        targetId,
-        currentTransactions,
-        rangeInput.startsWith('Transacoes') ? 'Transacoes!A1:I' : rangeInput
-      );
+      await pushBackupToGoogleSheet(targetId, currentTransactions, undefined, { force });
+      setConflict(false);
       setStatusMsg({
-        text: `Backup de ${currentTransactions.length} lançamentos concluído com sucesso no Google Sheets!`,
+        text: `${currentTransactions.length} lançamentos salvos com sucesso no Google Sheets!`,
         type: 'success',
       });
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Falha ao enviar backup.';
+      const msg = err instanceof Error ? err.message : 'Falha ao enviar para o Drive.';
+      setConflict(err instanceof SheetConflictError);
       setStatusMsg({ text: `Erro: ${msg}`, type: 'error' });
     } finally {
       setLoading(false);
@@ -111,17 +180,22 @@ export function CloudSheetModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
-      <div className="flex flex-col w-full max-w-4xl max-h-[92vh] bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Planilha na Nuvem & Backup Google Drive"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-900/60 backdrop-blur-sm animate-fadeIn"
+    >
+      <div className="flex flex-col w-full max-w-4xl max-h-[92vh] bg-[var(--background-modal)] dark:bg-slate-900 rounded-2xl border border-[var(--border-highlight)] dark:border-slate-800 shadow-2xl overflow-hidden">
         {/* Header */}
-        <div className="flex items-center justify-between p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40">
+        <div className="flex flex-wrap items-center justify-between gap-2 p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 grid place-items-center">
               <FileSpreadsheet size={22} />
             </div>
             <div>
               <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                Planilha na Nuvem & Backup Google Drive
+                Planilha na Nuvem &amp; Backup Google Drive
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 Edite na nuvem, puxe alterações para o sistema ou salve backups com 1 toque
@@ -129,16 +203,28 @@ export function CloudSheetModal({
             </div>
           </div>
 
-          {onClose && (
-            <button
-              type="button"
-              onClick={onClose}
-              className="w-9 h-9 rounded-lg grid place-items-center text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-              aria-label="Fechar"
-            >
-              <X size={18} />
-            </button>
-          )}
+          <div className="flex items-center gap-2">
+            {onOpenFullHub && (
+              <button
+                type="button"
+                onClick={onOpenFullHub}
+                className="px-3 min-h-9 rounded-lg bg-[var(--sf-button-bg)] hover:bg-[var(--sf-button-hover)] text-[var(--sf-button-text)] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <span>Abrir na Central Completa</span>
+                <ArrowRight size={14} />
+              </button>
+            )}
+            {onClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="w-9 h-9 rounded-lg grid place-items-center text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                aria-label="Fechar"
+              >
+                <X size={18} />
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Controls & Configuration Bar */}
@@ -164,6 +250,26 @@ export function CloudSheetModal({
             <div className="flex items-center gap-2 flex-wrap">
               <button
                 type="button"
+                onClick={() => void handleCreateMaster()}
+                disabled={loading}
+                className="flex-1 sm:flex-none px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-50 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <FilePlus size={14} />
+                Criar planilha mestre
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleChooseFromDrive()}
+                disabled={loading}
+                className="flex-1 sm:flex-none px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-50 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <FolderOpen size={14} />
+                Escolher no Drive
+              </button>
+
+              <button
+                type="button"
                 onClick={handlePullUpdates}
                 disabled={loading || !activeSpreadsheetId}
                 className="flex-1 sm:flex-none px-3.5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg disabled:opacity-50 flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-sm"
@@ -174,12 +280,12 @@ export function CloudSheetModal({
 
               <button
                 type="button"
-                onClick={handleBackupToDrive}
+                onClick={() => void handleBackupToDrive(false)}
                 disabled={loading || !activeSpreadsheetId}
                 className="flex-1 sm:flex-none px-3.5 py-2 text-xs font-bold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-50 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
               >
                 <UploadCloud size={14} />
-                Salvar Backup no Drive
+                Salvar no Drive (Enviar)
               </button>
 
               {activeSpreadsheetId && (
@@ -216,6 +322,17 @@ export function CloudSheetModal({
               <span>{statusMsg.text}</span>
             </div>
           )}
+
+          {conflict && (
+            <button
+              type="button"
+              onClick={() => void handleBackupToDrive(true)}
+              disabled={loading}
+              className="text-xs font-semibold text-rose-700 dark:text-rose-300 underline underline-offset-2 disabled:opacity-50 cursor-pointer"
+            >
+              Enviar mesmo assim (sobrescreve a planilha)
+            </button>
+          )}
         </div>
 
         {/* Embedded Google Sheet or Empty State */}
@@ -236,8 +353,8 @@ export function CloudSheetModal({
                 Nenhuma planilha vinculada no momento
               </p>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-md">
-                Cole o link ou ID da sua planilha do Google Sheets no campo acima e clique em{' '}
-                <strong>Vincular</strong> para visualizar e sincronizar diretamente aqui.
+                Clique em <strong>Criar planilha mestre</strong> para o app criar a planilha no seu
+                Drive, ou em <strong>Escolher no Drive</strong> para usar uma que você já tem.
               </p>
             </div>
           )}

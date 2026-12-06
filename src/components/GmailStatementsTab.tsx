@@ -175,7 +175,7 @@ export const GmailStatementsTab: React.FC<GmailStatementsTabProps> = ({
   const { hideValues } = usePrivacy();
   const activeAccounts = useMemo(() => accounts.filter((a) => !a.archived), [accounts]);
 
-  const [token, setToken] = useState<string | null>(() => getWorkspaceAccessToken());
+  const [token, setToken] = useState<string | null>(() => getWorkspaceAccessToken({ needGmail: true }));
   const [query, setQuery] = useState('');
   const [messages, setMessages] = useState<GmailMessageSummary[]>([]);
   const [selectedDetail, setSelectedDetail] = useState<GmailMessageDetail | null>(null);
@@ -230,7 +230,8 @@ export const GmailStatementsTab: React.FC<GmailStatementsTabProps> = ({
     setErrorMsg('');
     setStatusMsg('');
     try {
-      const auth = await signInWithGoogleWorkspace();
+      // Gmail (somente leitura) é pedido só aqui, não no login padrão.
+      const auth = await signInWithGoogleWorkspace({ includeGmail: true });
       setToken(auth.accessToken);
       await loadStatements(auth.accessToken, query);
     } catch (err) {

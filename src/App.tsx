@@ -101,6 +101,7 @@ import {
   FullBackupPayload,
   PreResetSnapshot,
   applyBackupDataset,
+  buildFullBackup,
   sanitizeDocumentsForMetadata,
   savePreOperationSnapshot,
   validateDatasetIntegrity,
@@ -120,7 +121,9 @@ import { Header } from './components/Header';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { TransactionModal } from './components/TransactionModal';
 import { CloudSheetModal } from './components/CloudSheetModal';
-import type { SheetTransactionRow } from './services/googleSheetsSyncService';
+import { CentralPlanilhasView } from './components/sheets/CentralPlanilhasView';
+import type { SheetSyncOutcome, SheetTransactionRow } from './services/googleSheetsSyncService';
+import { applySheetEditsToTransactions } from './domain/sync/sheetMerge';
 import { DashboardView } from './components/DashboardView';
 import { CpfView } from './components/CpfView';
 import { CnpjView } from './components/CnpjView';
@@ -1174,6 +1177,10 @@ export default function App() {
 
   const latestDatasetRef = useRef(currentFullDataset);
   latestDatasetRef.current = currentFullDataset;
+  const fullBackupPayload = useMemo(
+    () => buildFullBackup(currentFullDataset),
+    [currentFullDataset]
+  );
 
   const applyRestoredDataset = useCallback(
     (nextData: AppDataset) => {
@@ -1746,7 +1753,9 @@ export default function App() {
 
   const handleCommitSpreadsheetImport = (
     items: Omit<Transaction, 'id'>[],
-    meta: { fileName: string; batchFingerprint: string; accountId: string }
+    meta: { fileName: string; batchFingerprint: string; accountId: string },
+    baseTransactions: Transaction[] = transactions,
+    editedCount = 0
   ): { acceptedCount: number; skippedDuplicatesCount: number } => {
     const withBatch = items.map((item) => ({
       ...item,
@@ -1754,20 +1763,21 @@ export default function App() {
     }));
     const { accepted, reconciledTransactions, skippedDuplicatesCount } = reconcileImportBatch(
       withBatch,
-      transactions
+      baseTransactions
     );
 
     const reconciledMap = new Map(reconciledTransactions.map((t) => [t.id, t]));
-    const nextTransactions =
-      accepted.length > 0 || reconciledTransactions.length > 0
-        ? [
-            ...accepted,
-            ...transactions.map((t) => reconciledMap.get(t.id) ?? t),
-          ]
-        : transactions;
+    const hasChanges =
+      accepted.length > 0 || reconciledTransactions.length > 0 || editedCount > 0;
+    const nextTransactions = hasChanges
+      ? [
+          ...accepted,
+          ...baseTransactions.map((t) => reconciledMap.get(t.id) ?? t),
+        ]
+      : baseTransactions;
 
     let nextAuditLogs = auditLogs;
-    if (accepted.length > 0 || reconciledTransactions.length > 0) {
+    if (hasChanges) {
       const totalCents = accepted.reduce(
         (sum, tx) => addMoney(sum, getTransactionAmountCents(tx)),
         cents(0)
@@ -1779,11 +1789,11 @@ export default function App() {
         entityId: meta.accountId,
         actor: currentUser?.displayName || currentUser?.email || 'Usuário',
         timestamp: new Date().toISOString(),
-        reason: `Planilha "${meta.fileName}" importada: ${accepted.length} novo(s), ${reconciledTransactions.length} conciliado(s), ${skippedDuplicatesCount} duplicata(s) ignorada(s).`,
+        reason: `Planilha "${meta.fileName}" importada: ${accepted.length} novo(s), ${editedCount} editado(s), ${reconciledTransactions.length} conciliado(s), ${skippedDuplicatesCount} duplicata(s) ignorada(s).`,
         amountCents: totalCents,
         previousState: {
           accountId: meta.accountId,
-          transactionCountBefore: transactions.length,
+          transactionCountBefore: baseTransactions.length,
         },
         nextState: {
           fileName: meta.fileName,
@@ -1805,6 +1815,7 @@ export default function App() {
 
     const parts: string[] = [];
     if (accepted.length > 0) parts.push(`${accepted.length} lançamento(s) importado(s)`);
+    if (editedCount > 0) parts.push(`${editedCount} lançamento(s) atualizado(s) pela planilha`);
     if (reconciledTransactions.length > 0) {
       parts.push(`${reconciledTransactions.length} agendamento(s) conciliado(s)`);
     }
@@ -1833,31 +1844,54 @@ export default function App() {
       accountId: t.accountId || '',
       status: t.status === 'CONFIRMED' ? 'paid' : t.status === 'PENDING' ? 'pending' : 'scheduled',
       updatedAt: t.purchaseDate || t.date || new Date().toISOString(),
+      entityId: t.entityId,
+      direction: t.direction,
     }));
   }, [transactions]);
 
-  const handleSyncTransactionsFromCloudSheet = async (rows: SheetTransactionRow[]) => {
-    if (!rows || rows.length === 0) return;
+  const handleSyncTransactionsFromCloudSheet = async (
+    rows: SheetTransactionRow[]
+  ): Promise<SheetSyncOutcome> => {
+    if (!rows || rows.length === 0) {
+      return { updatedCount: 0, createdCount: 0, duplicatesCount: 0 };
+    }
     const defaultAccount = accounts[0];
     const defaultCard = creditCards[0];
 
-    const mappedItems: Omit<Transaction, 'id'>[] = rows.map((r) => {
-      const isCard = Boolean(r.creditCardId || (!r.accountId && defaultCard));
-      const targetCard = r.creditCardId ? creditCards.find((c) => c.id === r.creditCardId) : defaultCard;
-      const targetAcc = r.accountId ? accounts.find((a) => a.id === r.accountId) : defaultAccount;
-      const entityId = targetCard?.entityId || targetAcc?.entityId || 'CPF';
+    // 1) Edições em lançamentos que já existem (casadas pelo ID da planilha)
+    const merge = applySheetEditsToTransactions(transactions, rows);
+
+    // 2) Linhas novas seguem o fluxo normal de importação (com proteção contra duplicatas)
+    const mappedItems: Omit<Transaction, 'id'>[] = merge.newRows.map((r) => {
+      const explicitEntity = r.entityId === 'CPF' || r.entityId === 'CNPJ' ? r.entityId : undefined;
+      const targetCard = r.creditCardId ? creditCards.find((c) => c.id === r.creditCardId) : undefined;
+      const targetAcc = r.accountId ? accounts.find((a) => a.id === r.accountId) : undefined;
+      const matchedCard =
+        targetCard ||
+        (!r.accountId && !targetAcc
+          ? creditCards.find((c) => !explicitEntity || c.entityId === explicitEntity)
+          : undefined);
+      const matchedAcc =
+        targetAcc ||
+        accounts.find((a) => !explicitEntity || a.entityId === explicitEntity) ||
+        defaultAccount;
+      const isCard = Boolean(r.creditCardId || (matchedCard && !r.accountId));
+      const resolvedCard = isCard ? (matchedCard || defaultCard) : undefined;
+      const entityId = explicitEntity || resolvedCard?.entityId || matchedAcc?.entityId || 'CPF';
 
       const amountCents = toCents(Math.abs(r.amount));
       const direction: Direction =
-        r.amount < 0 || r.description.toLowerCase().includes('estorno')
-          ? 'INCOME'
-          : 'EXPENSE';
+        r.direction === 'INCOME' || r.direction === 'EXPENSE'
+          ? r.direction
+          : r.amount < 0 || r.description.toLowerCase().includes('estorno')
+            ? 'INCOME'
+            : 'EXPENSE';
 
       return {
         entityId,
-        accountId: isCard ? (targetCard?.linkedAccountId || '') : (targetAcc?.id || 'acc-default'),
-        creditCardId: isCard ? targetCard?.id : undefined,
-        account: isCard ? (targetCard?.cardName || 'Cartão') : (targetAcc?.institutionName || 'Conta Corrente'),
+        accountId: isCard ? (resolvedCard?.linkedAccountId || '') : (matchedAcc?.id || 'acc-default'),
+        creditCardId: isCard ? resolvedCard?.id : undefined,
+        account: isCard ? (resolvedCard?.cardName || 'Cartão') : (matchedAcc?.institutionName || 'Conta Corrente'),
         date: r.date,
         description: r.description,
         category: r.category || 'Outros',
@@ -1870,15 +1904,26 @@ export default function App() {
       };
     });
 
-    const res = handleCommitSpreadsheetImport(mappedItems, {
-      fileName: 'Google Sheets (Nuvem)',
-      batchFingerprint: `gsheet-cloud-${todayLocal()}`,
-      accountId: defaultAccount?.id || 'cloud-sheet',
-    });
+    const res = handleCommitSpreadsheetImport(
+      mappedItems,
+      {
+        fileName: 'Google Sheets (Nuvem)',
+        batchFingerprint: `gsheet-cloud-${todayLocal()}`,
+        accountId: defaultAccount?.id || 'cloud-sheet',
+      },
+      merge.nextTransactions,
+      merge.updatedCount
+    );
 
     setStorageWarning(
-      `Sincronização concluída: ${res.acceptedCount} novo(s) lançamento(s) importado(s) e ${res.skippedDuplicatesCount} duplicado(s) ignorado(s).`
+      `Sincronização concluída: ${merge.updatedCount} atualizado(s), ${res.acceptedCount} novo(s) e ${res.skippedDuplicatesCount} duplicado(s) ignorado(s).`
     );
+
+    return {
+      updatedCount: merge.updatedCount,
+      createdCount: res.acceptedCount,
+      duplicatesCount: res.skippedDuplicatesCount,
+    };
   };
 
   const handleAddCategoryRule = (rule: Omit<CategoryRule, 'id' | 'createdAt'>) => {
@@ -3702,6 +3747,35 @@ export default function App() {
             />
           )}
 
+          {currentTab === 'sheets-hub' && (
+            <CentralPlanilhasView
+              currentUserUid={currentUser?.uid}
+              initialSpreadsheetId={linkedSpreadsheetId}
+              onSaveDefaultSpreadsheetId={(id) => {
+                setLinkedSpreadsheetId(id);
+                try {
+                  localStorage.setItem('finance_ia_linked_spreadsheet_id', id);
+                } catch {}
+              }}
+              accounts={derivedAccounts}
+              transactions={transactions}
+              creditCards={derivedCreditCards}
+              boletos={boletos}
+              debts={debts}
+              assets={assets}
+              salaries={salaryData}
+              budgets={budgets}
+              categoryRules={categoryRules}
+              fullBackup={fullBackupPayload}
+              defaultScope={scope}
+              onCommitSpreadsheetImport={handleCommitSpreadsheetImport}
+              onSyncRowsToApp={handleSyncTransactionsFromCloudSheet}
+              onCreatePreSyncSnapshot={() => {
+                savePreOperationSnapshot(latestDatasetRef.current, 'manual', currentUser?.uid);
+              }}
+            />
+          )}
+
           {currentTab === 'notifications' && (
             <NotificationInbox
               items={notificationItems}
@@ -3805,6 +3879,7 @@ export default function App() {
               onSwitchAccountFresh={handleSwitchAccountFresh}
               onClearLocalWorkspace={handleClearLocalWorkspace}
               onDeleteAccount={handleDeleteUserAccount}
+              onOpenSheetsHub={() => handleNavigate('sheets-hub')}
             />
           )}
         </main>
@@ -3984,6 +4059,10 @@ export default function App() {
           try {
             localStorage.setItem('finance_ia_linked_spreadsheet_id', id);
           } catch {}
+        }}
+        onOpenFullHub={() => {
+          setIsCloudSheetModalOpen(false);
+          handleNavigate('sheets-hub');
         }}
         currentTransactions={currentSheetRows}
         onSyncTransactions={handleSyncTransactionsFromCloudSheet}

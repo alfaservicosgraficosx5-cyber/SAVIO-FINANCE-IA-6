@@ -1,5 +1,13 @@
-import { signInWithPopup, GoogleAuthProvider, onAuthStateChanged, User } from 'firebase/auth';
+import {
+  GoogleAuthProvider,
+  User,
+  linkWithPopup,
+  onAuthStateChanged,
+  reauthenticateWithPopup,
+  signInWithPopup,
+} from 'firebase/auth';
 import { firebaseAuth } from './firebaseClient';
+import firebaseConfig from '../../firebase-applet-config.json';
 import { sanitizeCellForSheet } from '../utils/sheetGuard';
 import { todayLocal, todayDisplayPtBr, addDaysLocal } from '../utils/dateLocal';
 import type { Account, Transaction } from '../types';
@@ -7,33 +15,127 @@ import { resolveBankIdentity } from '../domain/extractions/banksRepository';
 
 const auth = firebaseAuth;
 
-const provider = new GoogleAuthProvider();
-// Preserve existing Drive, Calendar & Sheets scopes and merge Gmail scopes
-const GOOGLE_WORKSPACE_SCOPES = [
+// Princípio do menor privilégio: o login padrão pede só o necessário.
+// - drive.file: arquivos criados pelo app ou escolhidos no Google Picker
+//   (também vale para a API do Google Sheets nesses arquivos).
+// - calendar.events: lembretes de boletos.
+const GOOGLE_BASE_SCOPES = [
   'https://www.googleapis.com/auth/drive.file',
   'https://www.googleapis.com/auth/calendar.events',
-  'https://www.googleapis.com/auth/drive.metadata.readonly',
-  'https://www.googleapis.com/auth/spreadsheets.readonly',
-  'https://mail.google.com/',
-  'https://www.googleapis.com/auth/gmail.addons.current.action.compose',
-  'https://www.googleapis.com/auth/gmail.addons.current.message.action',
-  'https://www.googleapis.com/auth/gmail.addons.current.message.metadata',
-  'https://www.googleapis.com/auth/gmail.addons.current.message.readonly',
-  'https://www.googleapis.com/auth/gmail.compose',
-  'https://www.googleapis.com/auth/gmail.insert',
-  'https://www.googleapis.com/auth/gmail.labels',
-  'https://www.googleapis.com/auth/gmail.metadata',
-  'https://www.googleapis.com/auth/gmail.modify',
-  'https://www.googleapis.com/auth/gmail.readonly',
-  'https://www.googleapis.com/auth/gmail.send',
-  'https://www.googleapis.com/auth/gmail.settings.basic',
-  'https://www.googleapis.com/auth/gmail.settings.sharing',
 ] as const;
 
-GOOGLE_WORKSPACE_SCOPES.forEach((scope) => provider.addScope(scope));
+// Gmail só é pedido quando o usuário abre a aba de extratos do Gmail (somente leitura).
+const GOOGLE_GMAIL_SCOPES = ['https://www.googleapis.com/auth/gmail.readonly'] as const;
 
+export const GOOGLE_WORKSPACE_SCOPES = [
+  ...GOOGLE_BASE_SCOPES,
+  ...GOOGLE_GMAIL_SCOPES,
+] as const;
+
+function createWorkspaceProvider(options: { includeGmail?: boolean } = {}): GoogleAuthProvider {
+  const p = new GoogleAuthProvider();
+  const scopes = options.includeGmail
+    ? [...GOOGLE_BASE_SCOPES, ...GOOGLE_GMAIL_SCOPES]
+    : [...GOOGLE_BASE_SCOPES];
+  scopes.forEach((scope) => p.addScope(scope));
+  p.setCustomParameters({
+    prompt: 'consent select_account',
+    include_granted_scopes: 'true',
+  });
+  return p;
+}
+
+export type WorkspaceAuthStatus =
+  | 'DISCONNECTED'
+  | 'CONNECTED'
+  | 'EXPIRED'
+  | 'AUTH_ERROR';
+
+export interface WorkspaceSessionSnapshot {
+  status: WorkspaceAuthStatus;
+  hasToken: boolean;
+  grantedAt: number | null;
+  expiresAt: number | null;
+  googleEmail?: string;
+  firebaseUid?: string;
+  lastError?: string;
+}
+
+// Token strictly in JS memory — zero persistence in localStorage, sessionStorage, or Firestore.
 let cachedAccessToken: string | null = null;
+let tokenGrantedAt: number | null = null;
+let tokenExpiresAt: number | null = null;
+let cachedHasGmail = false;
+let activeGoogleEmail: string | undefined;
+let activeFirebaseUid: string | undefined;
+let authStatusState: WorkspaceAuthStatus = 'DISCONNECTED';
+let lastAuthError: string | undefined;
+let isSigningIn = false;
 let pickerScriptPromise: Promise<void> | null = null;
+
+// Tokens do Google duram ~60 min; renovamos antes de expirar (50 min).
+const TOKEN_TTL_MS = 50 * 60 * 1000;
+const authListeners = new Set<(snapshot: WorkspaceSessionSnapshot) => void>();
+
+function notifyWorkspaceAuthListeners(): void {
+  const snap = getWorkspaceSessionSnapshot();
+  authListeners.forEach((listener) => {
+    try {
+      listener(snap);
+    } catch {
+      // ignore listener errors
+    }
+  });
+}
+
+export function getWorkspaceSessionSnapshot(): WorkspaceSessionSnapshot {
+  const now = Date.now();
+  const expired =
+    Boolean(cachedAccessToken && tokenExpiresAt && now >= tokenExpiresAt);
+  return {
+    status: expired ? 'EXPIRED' : authStatusState,
+    hasToken: Boolean(cachedAccessToken) && !expired,
+    grantedAt: tokenGrantedAt,
+    expiresAt: tokenExpiresAt,
+    googleEmail: activeGoogleEmail,
+    firebaseUid: activeFirebaseUid || auth.currentUser?.uid,
+    lastError: lastAuthError,
+  };
+}
+
+export function subscribeWorkspaceAuthChange(
+  listener: (snapshot: WorkspaceSessionSnapshot) => void
+): () => void {
+  authListeners.add(listener);
+  return () => {
+    authListeners.delete(listener);
+  };
+}
+
+export function setWorkspaceTokenInMemory(
+  token: string,
+  meta?: { email?: string; uid?: string; expiresInMs?: number; hasGmail?: boolean }
+): void {
+  const now = Date.now();
+  cachedAccessToken = token;
+  tokenGrantedAt = now;
+  tokenExpiresAt = now + (meta?.expiresInMs ?? TOKEN_TTL_MS);
+  if (meta?.hasGmail !== undefined) cachedHasGmail = meta.hasGmail;
+  if (meta?.email) activeGoogleEmail = meta.email;
+  if (meta?.uid) activeFirebaseUid = meta.uid;
+  authStatusState = 'CONNECTED';
+  lastAuthError = undefined;
+  notifyWorkspaceAuthListeners();
+}
+
+export function markWorkspaceTokenExpired(reason?: string): void {
+  cachedAccessToken = null;
+  tokenExpiresAt = null;
+  cachedHasGmail = false;
+  authStatusState = 'EXPIRED';
+  lastAuthError = reason || 'Sessão Google expirada. Conecte novamente.';
+  notifyWorkspaceAuthListeners();
+}
 
 export interface DrivePickedFile {
   id: string;
@@ -42,6 +144,8 @@ export interface DrivePickedFile {
   modifiedTime?: string;
   sizeBytes?: number;
   url?: string;
+  kind?: 'GOOGLE_SHEET' | 'EXCEL' | 'CSV' | 'FOLDER' | 'JSON';
+  parents?: string[];
 }
 
 export interface GoogleSheetTabInfo {
@@ -49,11 +153,13 @@ export interface GoogleSheetTabInfo {
   title: string;
   rowCount?: number;
   columnCount?: number;
+  index?: number;
 }
 
 export interface GoogleSpreadsheetMetadata {
   spreadsheetId: string;
   title: string;
+  spreadsheetUrl?: string;
   sheets: GoogleSheetTabInfo[];
 }
 
@@ -70,51 +176,185 @@ export const initGoogleAuth = (
   onFailure: () => void
 ) => {
   return onAuthStateChanged(auth, async (user) => {
-    if (user && cachedAccessToken) {
-      onSuccess(user, cachedAccessToken);
-    } else {
-      cachedAccessToken = null;
+    if (!user) {
+      if (!isSigningIn) {
+        clearWorkspaceToken();
+        onFailure();
+      }
+      return;
+    }
+
+    if (activeFirebaseUid && activeFirebaseUid !== user.uid) {
+      // Prevent token bleed when switching Firebase users
+      clearWorkspaceToken();
+      activeFirebaseUid = user.uid;
+      onFailure();
+      return;
+    }
+
+    activeFirebaseUid = user.uid;
+    const token = getWorkspaceAccessToken();
+    if (token) {
+      onSuccess(user, token);
+    } else if (!isSigningIn) {
       onFailure();
     }
   });
 };
 
-export const signInWithGoogleWorkspace = async (): Promise<{
+export const signInWithGoogleWorkspace = async (
+  options: { includeGmail?: boolean } = {}
+): Promise<{
   user: User;
   accessToken: string;
 }> => {
-  provider.setCustomParameters({ prompt: 'consent select_account' });
-  const result = await signInWithPopup(auth, provider);
-  const credential = GoogleAuthProvider.credentialFromResult(result);
-  if (!credential?.accessToken) {
-    throw new Error('Falha ao obter token de acesso do Google Workspace.');
+  const provider = createWorkspaceProvider(options);
+  isSigningIn = true;
+  lastAuthError = undefined;
+
+  try {
+    const currentUser = auth.currentUser;
+    let result;
+
+    if (currentUser) {
+      const hasGoogleProvider = currentUser.providerData.some(
+        (p) => p.providerId === 'google.com'
+      );
+      if (hasGoogleProvider) {
+        try {
+          result = await reauthenticateWithPopup(currentUser, provider);
+        } catch (reauthErr) {
+          const code =
+            typeof reauthErr === 'object' && reauthErr !== null && 'code' in reauthErr
+              ? String((reauthErr as { code?: unknown }).code || '')
+              : '';
+          if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+            throw reauthErr;
+          }
+          result = await signInWithPopup(auth, provider);
+        }
+      } else {
+        try {
+          result = await linkWithPopup(currentUser, provider);
+        } catch (linkErr) {
+          const code =
+            typeof linkErr === 'object' && linkErr !== null && 'code' in linkErr
+              ? String((linkErr as { code?: unknown }).code || '')
+              : '';
+          if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+            throw linkErr;
+          }
+          if (code === 'auth/provider-already-linked') {
+            result = await reauthenticateWithPopup(currentUser, provider);
+          } else {
+            result = await signInWithPopup(auth, provider);
+          }
+        }
+      }
+    } else {
+      result = await signInWithPopup(auth, provider);
+    }
+
+    const credential = GoogleAuthProvider.credentialFromResult(result);
+    if (!credential?.accessToken) {
+      authStatusState = 'AUTH_ERROR';
+      lastAuthError = 'Falha ao obter token de acesso do Google Workspace.';
+      notifyWorkspaceAuthListeners();
+      throw new Error(lastAuthError);
+    }
+
+    setWorkspaceTokenInMemory(credential.accessToken, {
+      email: result.user.email || undefined,
+      uid: result.user.uid,
+      hasGmail: Boolean(options.includeGmail),
+    });
+    return { user: result.user, accessToken: credential.accessToken };
+  } catch (err) {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code || '')
+        : '';
+    let friendly =
+      err instanceof Error
+        ? err.message
+        : 'Não foi possível autorizar o Google Workspace.';
+    if (code === 'auth/popup-blocked') {
+      friendly =
+        'O navegador bloqueou o pop-up do Google. Permita pop-ups para este site e tente novamente.';
+    } else if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+      friendly = 'Autorização do Google cancelada pelo usuário.';
+    } else if (code === 'auth/unauthorized-domain') {
+      friendly =
+        'Este domínio ainda não está autorizado no Firebase Authentication / OAuth.';
+    }
+    authStatusState = 'AUTH_ERROR';
+    lastAuthError = friendly;
+    notifyWorkspaceAuthListeners();
+    throw new Error(friendly);
+  } finally {
+    isSigningIn = false;
   }
-  cachedAccessToken = credential.accessToken;
-  return { user: result.user, accessToken: cachedAccessToken };
 };
 
-export const getWorkspaceAccessToken = () => cachedAccessToken;
+/** Retorna o token em memória se ainda estiver válido (e com Gmail, se exigido). */
+export const getWorkspaceAccessToken = (
+  options: { needGmail?: boolean } = {}
+): string | null => {
+  if (!cachedAccessToken) return null;
+  if (tokenExpiresAt && Date.now() >= tokenExpiresAt) {
+    markWorkspaceTokenExpired('Sessão Google expirada. Reconecte para continuar.');
+    return null;
+  }
+  if (options.needGmail && !cachedHasGmail) return null;
+  return cachedAccessToken;
+};
 
 export const clearWorkspaceToken = () => {
   cachedAccessToken = null;
+  tokenGrantedAt = null;
+  tokenExpiresAt = null;
+  cachedHasGmail = false;
+  activeGoogleEmail = undefined;
+  authStatusState = 'DISCONNECTED';
+  lastAuthError = undefined;
+  notifyWorkspaceAuthListeners();
 };
 
-async function ensureOkResponse(res: Response, fallbackMessage: string): Promise<Response> {
+export async function ensureOkResponse(
+  res: Response,
+  fallbackMessage: string
+): Promise<Response> {
   if (res.ok) return res;
   if (res.status === 401) {
-    clearWorkspaceToken();
+    markWorkspaceTokenExpired('Sessão Google expirada ou token inválido (401). Conecte novamente.');
     throw new Error('Sessão Google expirada ou token inválido (401). Conecte novamente.');
   }
   const errData = await res.json().catch(() => ({}));
   const apiMsg = errData?.error?.message;
+  if (res.status === 403) {
+    throw new Error(
+      `Permissão insuficiente no Google Workspace (403): ${
+        apiMsg ||
+        'Verifique se esta planilha foi selecionada pelo app/Google Picker ou se sua conta possui acesso de edição.'
+      }`
+    );
+  }
+  if (res.status === 404) {
+    throw new Error(
+      `Arquivo ou intervalo não encontrado no Google (404): ${apiMsg || 'verifique o ID e a aba selecionada.'}`
+    );
+  }
+  if (res.status === 429) {
+    throw new Error(
+      'Limite temporário de requisições da API Google atingido (429). Aguarde alguns segundos e tente novamente.'
+    );
+  }
   throw new Error(apiMsg ? `${fallbackMessage}: ${apiMsg}` : `${fallbackMessage} (${res.status})`);
 }
 
 function loadGooglePickerApi(): Promise<void> {
   if (typeof window === 'undefined' || typeof document === 'undefined') {
-    return Promise.reject(
-      new Error('Google Picker requer navegador web interativo.')
-    );
+    return Promise.reject(new Error('Google Picker requer navegador web interativo.'));
   }
   const w = window as unknown as {
     gapi?: { load: (api: string, opts: { callback: () => void; onerror?: () => void }) => void };
@@ -168,9 +408,7 @@ function loadGooglePickerApi(): Promise<void> {
   return pickerScriptPromise;
 }
 
-export async function openGoogleDrivePicker(
-  token: string
-): Promise<DrivePickedFile | null> {
+export async function openGoogleDrivePicker(token: string): Promise<DrivePickedFile | null> {
   await loadGooglePickerApi();
 
   return new Promise<DrivePickedFile | null>((resolve, reject) => {
@@ -187,17 +425,21 @@ export async function openGoogleDrivePicker(
             setTitle: (title: string) => unknown;
             addView: (view: unknown) => unknown;
             setOAuthToken: (oauthToken: string) => unknown;
+            setAppId: (appId: string) => unknown;
+            setDeveloperKey: (key: string) => unknown;
             setOrigin: (origin: string) => unknown;
-            setCallback: (cb: (data: {
-              action: string;
-              docs?: Array<{
-                id: string;
-                name: string;
-                mimeType: string;
-                sizeBytes?: number;
-                url?: string;
-              }>;
-            }) => void) => unknown;
+            setCallback: (
+              cb: (data: {
+                action: string;
+                docs?: Array<{
+                  id: string;
+                  name: string;
+                  mimeType: string;
+                  sizeBytes?: number;
+                  url?: string;
+                }>;
+              }) => void
+            ) => unknown;
             build: () => { setVisible: (visible: boolean) => void };
           };
         };
@@ -227,6 +469,11 @@ export async function openGoogleDrivePicker(
       builder.setTitle('Selecionar planilha no Google Drive');
       builder.addView(view);
       builder.setOAuthToken(token);
+      // Sem o appId (número do projeto Google Cloud) o escopo drive.file NÃO libera o arquivo escolhido.
+      builder.setAppId(firebaseConfig.messagingSenderId);
+      builder.setDeveloperKey(
+        (import.meta.env.VITE_GOOGLE_PICKER_API_KEY as string | undefined) || firebaseConfig.apiKey
+      );
       if (pickerOrigin && !pickerOrigin.startsWith('capacitor:')) {
         builder.setOrigin(pickerOrigin);
       }
@@ -239,6 +486,7 @@ export async function openGoogleDrivePicker(
             mimeType: docItem.mimeType,
             sizeBytes: docItem.sizeBytes,
             url: docItem.url,
+            kind: classifyDriveMimeType(docItem.mimeType),
           });
         } else if (data.action === pickerNs.Action.CANCEL) {
           resolve(null);
@@ -257,21 +505,44 @@ export async function openGoogleDrivePicker(
   });
 }
 
+export function classifyDriveMimeType(
+  mimeType: string
+): DrivePickedFile['kind'] {
+  if (mimeType === 'application/vnd.google-apps.spreadsheet') return 'GOOGLE_SHEET';
+  if (mimeType === 'application/vnd.google-apps.folder') return 'FOLDER';
+  if (mimeType.includes('csv')) return 'CSV';
+  if (mimeType === 'application/json') return 'JSON';
+  return 'EXCEL';
+}
+
 export async function listDriveSpreadsheetFiles(
   token: string,
-  searchTerm = ''
+  searchTerm = '',
+  filterKind: 'ALL' | 'SHEETS' | 'EXCEL_CSV' = 'ALL'
 ): Promise<DrivePickedFile[]> {
-  const mimeClause = DRIVE_SPREADSHEET_MIME_TYPES.map((m) => `mimeType='${m}'`).join(' or ');
-  const safeSearch = searchTerm.trim().replace(/'/g, "\\'");
+  const mimes =
+    filterKind === 'SHEETS'
+      ? ['application/vnd.google-apps.spreadsheet']
+      : filterKind === 'EXCEL_CSV'
+        ? [
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'application/vnd.ms-excel',
+            'text/csv',
+            'application/csv',
+          ]
+        : [...DRIVE_SPREADSHEET_MIME_TYPES];
+
+  const mimeClause = mimes.map((m) => `mimeType='${m}'`).join(' or ');
+  const safeSearch = searchTerm.trim().replace(/['\\]/g, '');
   const q = safeSearch
     ? `trashed=false and (${mimeClause}) and name contains '${safeSearch}'`
     : `trashed=false and (${mimeClause})`;
 
   const params = new URLSearchParams({
     q,
-    fields: 'files(id,name,mimeType,modifiedTime,size,webViewLink)',
+    fields: 'files(id,name,mimeType,modifiedTime,size,webViewLink,parents)',
     orderBy: 'modifiedTime desc',
-    pageSize: '20',
+    pageSize: '30',
   });
 
   const res = await fetch(`https://www.googleapis.com/drive/v3/files?${params.toString()}`, {
@@ -287,6 +558,7 @@ export async function listDriveSpreadsheetFiles(
       modifiedTime?: string;
       size?: string;
       webViewLink?: string;
+      parents?: string[];
     }>;
   };
 
@@ -297,7 +569,116 @@ export async function listDriveSpreadsheetFiles(
     modifiedTime: f.modifiedTime,
     sizeBytes: f.size ? Number(f.size) : undefined,
     url: f.webViewLink,
+    kind: classifyDriveMimeType(f.mimeType),
+    parents: f.parents,
   }));
+}
+
+export async function getDriveFileMetadata(
+  token: string,
+  fileId: string
+): Promise<DrivePickedFile> {
+  const params = new URLSearchParams({
+    fields: 'id,name,mimeType,modifiedTime,size,webViewLink,parents',
+  });
+  const res = await fetch(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?${params.toString()}`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  );
+  await ensureOkResponse(res, 'Falha ao consultar metadados do arquivo no Google Drive');
+  const f = (await res.json()) as {
+    id: string;
+    name: string;
+    mimeType: string;
+    modifiedTime?: string;
+    size?: string;
+    webViewLink?: string;
+    parents?: string[];
+  };
+  return {
+    id: f.id,
+    name: f.name,
+    mimeType: f.mimeType,
+    modifiedTime: f.modifiedTime,
+    sizeBytes: f.size ? Number(f.size) : undefined,
+    url: f.webViewLink,
+    kind: classifyDriveMimeType(f.mimeType),
+    parents: f.parents,
+  };
+}
+
+export async function findOrCreateDriveFolder(
+  token: string,
+  folderName = 'Sávio Finanças Backups',
+  parentId?: string
+): Promise<{ id: string; name: string; created: boolean }> {
+  const cleanName = folderName.trim().replace(/['\\]/g, '') || 'Sávio Finanças Backups';
+  const parentClause = parentId ? ` and '${parentId.replace(/['\\]/g, '')}' in parents` : '';
+  const q = `trashed=false and mimeType='application/vnd.google-apps.folder' and name='${cleanName}'${parentClause}`;
+  const searchParams = new URLSearchParams({
+    q,
+    fields: 'files(id,name)',
+    pageSize: '5',
+  });
+
+  const searchRes = await fetch(
+    `https://www.googleapis.com/drive/v3/files?${searchParams.toString()}`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  );
+  await ensureOkResponse(searchRes, 'Falha ao verificar pasta no Google Drive');
+  const existing = (await searchRes.json()) as {
+    files?: Array<{ id: string; name: string }>;
+  };
+
+  if (existing.files && existing.files.length > 0) {
+    return { id: existing.files[0].id, name: existing.files[0].name, created: false };
+  }
+
+  const createRes = await fetch('https://www.googleapis.com/drive/v3/files', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      name: cleanName,
+      mimeType: 'application/vnd.google-apps.folder',
+      ...(parentId ? { parents: [parentId] } : {}),
+    }),
+  });
+  await ensureOkResponse(createRes, 'Falha ao criar pasta no Google Drive');
+  const created = (await createRes.json()) as { id: string; name: string };
+  return { id: created.id, name: created.name || cleanName, created: true };
+}
+
+export async function copyDriveFileBackup(
+  token: string,
+  fileId: string,
+  backupTitle?: string,
+  folderId?: string
+): Promise<{ id: string; name: string; webViewLink?: string }> {
+  const targetName =
+    backupTitle || `Backup_Planilha_${todayLocal()}_${new Date().toISOString().slice(11, 16).replace(':', 'h')}`;
+  const res = await fetch(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}/copy?fields=id,name,webViewLink`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        name: targetName,
+        ...(folderId ? { parents: [folderId] } : {}),
+      }),
+    }
+  );
+  await ensureOkResponse(res, 'Falha ao criar cópia de backup da planilha no Google Drive');
+  return (await res.json()) as { id: string; name: string; webViewLink?: string };
 }
 
 export async function fetchGoogleSpreadsheetMetadata(
@@ -307,7 +688,7 @@ export async function fetchGoogleSpreadsheetMetadata(
   const res = await fetch(
     `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(
       spreadsheetId
-    )}?fields=spreadsheetId,properties.title,sheets.properties(sheetId,title,gridProperties)`,
+    )}?fields=spreadsheetId,spreadsheetUrl,properties.title,sheets.properties(sheetId,title,index,gridProperties)`,
     {
       headers: { Authorization: `Bearer ${token}` },
     }
@@ -315,11 +696,13 @@ export async function fetchGoogleSpreadsheetMetadata(
   await ensureOkResponse(res, 'Falha ao ler metadados da planilha Google Sheets');
   const data = (await res.json()) as {
     spreadsheetId?: string;
+    spreadsheetUrl?: string;
     properties?: { title?: string };
     sheets?: Array<{
       properties?: {
         sheetId?: number;
         title?: string;
+        index?: number;
         gridProperties?: { rowCount?: number; columnCount?: number };
       };
     }>;
@@ -328,10 +711,12 @@ export async function fetchGoogleSpreadsheetMetadata(
   return {
     spreadsheetId: data.spreadsheetId || spreadsheetId,
     title: data.properties?.title || 'Planilha Google Sheets',
+    spreadsheetUrl: data.spreadsheetUrl,
     sheets: (data.sheets || [])
       .map((s) => ({
         sheetId: s.properties?.sheetId ?? 0,
         title: s.properties?.title || 'Planilha1',
+        index: s.properties?.index,
         rowCount: s.properties?.gridProperties?.rowCount,
         columnCount: s.properties?.gridProperties?.columnCount,
       }))
@@ -342,9 +727,13 @@ export async function fetchGoogleSpreadsheetMetadata(
 export async function fetchGoogleSheetValues(
   token: string,
   spreadsheetId: string,
-  sheetTitle: string
+  sheetTitle: string,
+  rangeSuffix?: string
 ): Promise<string[][]> {
-  const quotedTitle = `'${sheetTitle.replace(/'/g, "''")}'!A1:Z2000`;
+  // Somente o nome da aba quando rangeSuffix é omitido: a API devolve toda a área preenchida (sem limite de 2000 linhas / 26 colunas).
+  const safeTab = `'${sheetTitle.replace(/'/g, "''")}'`;
+  const cleanSuffix = rangeSuffix?.trim();
+  const quotedTitle = cleanSuffix ? `${safeTab}!${cleanSuffix}` : safeTab;
   const res = await fetch(
     `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(
       spreadsheetId
@@ -496,23 +885,31 @@ export const syncBoletoToCalendar = async (
   return await res.json();
 };
 
-// Google Drive Backup with res.ok check
-export const backupToGoogleDrive = async (token: string, financialData: unknown) => {
+// Google Drive Backup with res.ok check & optional backup folder target
+export const backupToGoogleDrive = async (
+  token: string,
+  financialData: unknown,
+  options?: { folderId?: string; folderName?: string }
+) => {
+  let targetFolderId = options?.folderId;
+  if (!targetFolderId && options?.folderName) {
+    const folder = await findOrCreateDriveFolder(token, options.folderName);
+    targetFolderId = folder.id;
+  }
+
   const fileContent = JSON.stringify(financialData, null, 2);
-  const metadata = {
+  const metadata: { name: string; mimeType: string; parents?: string[] } = {
     name: `Savio_Financas_Backup_${todayLocal()}.json`,
     mimeType: 'application/json',
+    ...(targetFolderId ? { parents: [targetFolderId] } : {}),
   };
 
   const form = new FormData();
-  form.append(
-    'metadata',
-    new Blob([JSON.stringify(metadata)], { type: 'application/json' })
-  );
+  form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
   form.append('file', new Blob([fileContent], { type: 'application/json' }));
 
   const res = await fetch(
-    'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart',
+    'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,webViewLink',
     {
       method: 'POST',
       headers: {
@@ -529,18 +926,17 @@ export const backupToGoogleDrive = async (token: string, financialData: unknown)
 export const uploadExcelToGoogleDrive = async (
   token: string,
   fileName: string,
-  workbookBytes: ArrayBuffer | Uint8Array
+  workbookBytes: ArrayBuffer | Uint8Array,
+  folderId?: string
 ) => {
-  const metadata = {
+  const metadata: { name: string; mimeType: string; parents?: string[] } = {
     name: fileName.endsWith('.xlsx') ? fileName : `${fileName}.xlsx`,
     mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    ...(folderId ? { parents: [folderId] } : {}),
   };
 
   const form = new FormData();
-  form.append(
-    'metadata',
-    new Blob([JSON.stringify(metadata)], { type: 'application/json' })
-  );
+  form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
   const bytesCopy =
     workbookBytes instanceof Uint8Array
       ? new Uint8Array(workbookBytes)
@@ -553,7 +949,7 @@ export const uploadExcelToGoogleDrive = async (
   );
 
   const res = await fetch(
-    'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart',
+    'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,webViewLink',
     {
       method: 'POST',
       headers: {
@@ -564,6 +960,33 @@ export const uploadExcelToGoogleDrive = async (
   );
 
   await ensureOkResponse(res, 'Falha ao enviar planilha Excel para o Google Drive');
+  return (await res.json()) as { id: string; name?: string; webViewLink?: string };
+};
+
+/**
+ * Substitui o conteúdo de um .xlsx que já está no Drive (mesmo arquivo, sem criar duplicata).
+ * Requer que o app tenha acesso ao arquivo (criado pelo app ou escolhido no Picker).
+ */
+export const updateExcelInGoogleDrive = async (
+  token: string,
+  fileId: string,
+  workbookBytes: ArrayBuffer | Uint8Array
+) => {
+  const bytesCopy = new Uint8Array(workbookBytes as ArrayBuffer);
+  const res = await fetch(
+    `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(fileId)}?uploadType=media`,
+    {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      },
+      body: new Blob([bytesCopy], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      }),
+    }
+  );
+  await ensureOkResponse(res, 'Falha ao atualizar a planilha Excel no Google Drive');
   return (await res.json()) as { id: string; name?: string };
 };
 
@@ -706,7 +1129,9 @@ export async function searchGmailStatementMessages(
       );
       if (!msgRes.ok) {
         if (msgRes.status === 401) {
-          clearWorkspaceToken();
+          markWorkspaceTokenExpired(
+            'Sessão Google expirada ou token inválido (401). Conecte novamente.'
+          );
           throw new Error('Sessão Google expirada ou token inválido (401). Conecte novamente.');
         }
         return null;
@@ -803,4 +1228,3 @@ export async function downloadGmailAttachmentBytes(
   copy.set(bytes);
   return copy.buffer;
 }
-
