@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { Account, Boleto, CreditCard, Debt, Asset, Transaction } from '../../types';
 import { cents } from '../../domain/money/money';
 import {
+  buildWorkspaceScopes,
   clearWorkspaceToken,
   getWorkspaceAccessToken,
   getWorkspaceSessionSnapshot,
@@ -668,5 +669,27 @@ describe('Central de Planilhas Google — 16 Cenários Obrigatórios', () => {
     expect(viewHtml).toContain('Histórico de alterações');
     expect(viewHtml).toContain('Auditoria e integridade');
     expect(viewHtml).toContain('Desconectado');
+  });
+
+  it('17. Escopos de Drive readonly + Sheets são combinados corretamente e e-mail Google secundário preserva UID do app', () => {
+    const driveScopes = buildWorkspaceScopes({
+      includeDriveReadonly: true,
+      includeSpreadsheets: true,
+    });
+    expect(driveScopes).toContain('https://www.googleapis.com/auth/drive.file');
+    expect(driveScopes).toContain('https://www.googleapis.com/auth/drive.readonly');
+    expect(driveScopes).toContain('https://www.googleapis.com/auth/spreadsheets');
+
+    setWorkspaceTokenInMemory('ya29.secondary-google-token', {
+      email: 'saviobaia6@gmail.com',
+      uid: 'uid-principal-app',
+      hasDriveReadonly: true,
+    });
+
+    const snap = getWorkspaceSessionSnapshot();
+    expect(snap.hasToken).toBe(true);
+    expect(snap.googleEmail).toBe('saviobaia6@gmail.com');
+    expect(snap.firebaseUid).toBe('uid-principal-app');
+    expect(snap.hasDriveReadonly).toBe(true);
   });
 });

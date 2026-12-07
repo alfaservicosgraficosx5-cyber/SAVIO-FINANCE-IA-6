@@ -57,12 +57,35 @@ export interface SheetSyncHistoryEntry {
   errorDetail?: string;
 }
 
+export interface UserDriveBindingProfile {
+  ownerUid: string;
+  googleAccountEmail?: string;
+  folderId?: string;
+  folderLabel?: string;
+  spreadsheetIds: string[];
+  lastSuccessfulSync?: string;
+  updatedAt: string;
+}
+
 const REGISTRY_PREFIX = 'finance_ia_sheets_registry_v1::';
 const HISTORY_PREFIX = 'finance_ia_sheets_history_v1::';
+const DRIVE_BINDING_PREFIX = 'finance_ia_drive_binding_v1::';
 
 function resolveUidKey(ownerUid?: string): string {
   const clean = (ownerUid || '').trim().replace(/[^a-zA-Z0-9_-]/g, '_');
   return clean || 'anonymous-local';
+}
+
+export function assertRecordOwnership(
+  recordOwnerUid: string | undefined,
+  activeOwnerUid?: string
+): void {
+  const resolvedActive = resolveUidKey(activeOwnerUid);
+  if (recordOwnerUid && resolveUidKey(recordOwnerUid) !== resolvedActive) {
+    throw new Error(
+      'Acesso negado: registro pertence a outro usuário e não pode ser lido ou alterado.'
+    );
+  }
 }
 
 function getStorage(): Storage | null {
@@ -88,6 +111,113 @@ function stripSensitiveKeys<T>(obj: T): T {
     return val;
   });
   return JSON.parse(serialized) as T;
+}
+
+export function loadUserDriveBinding(ownerUid?: string): UserDriveBindingProfile {
+  const uidKey = resolveUidKey(ownerUid);
+  const storage = getStorage();
+  if (!storage) {
+    return {
+      ownerUid: uidKey,
+      spreadsheetIds: [],
+      updatedAt: '',
+    };
+  }
+  try {
+    const raw = storage.getItem(`${DRIVE_BINDING_PREFIX}${uidKey}`);
+    if (!raw) {
+      return {
+        ownerUid: uidKey,
+        spreadsheetIds: [],
+        updatedAt: '',
+      };
+    }
+    const parsed = JSON.parse(raw) as Partial<UserDriveBindingProfile>;
+    if (parsed.ownerUid && resolveUidKey(parsed.ownerUid) !== uidKey) {
+      return {
+        ownerUid: uidKey,
+        spreadsheetIds: [],
+        updatedAt: '',
+      };
+    }
+    return {
+      ownerUid: uidKey,
+      googleAccountEmail: parsed.googleAccountEmail || undefined,
+      folderId: parsed.folderId || undefined,
+      folderLabel: parsed.folderLabel || undefined,
+      spreadsheetIds: Array.isArray(parsed.spreadsheetIds)
+        ? Array.from(new Set(parsed.spreadsheetIds.filter((x) => typeof x === 'string' && x.trim())))
+        : [],
+      lastSuccessfulSync: parsed.lastSuccessfulSync || undefined,
+      updatedAt: parsed.updatedAt || '',
+    };
+  } catch {
+    return {
+      ownerUid: uidKey,
+      spreadsheetIds: [],
+      updatedAt: '',
+    };
+  }
+}
+
+export function saveUserDriveBinding(
+  profile: Partial<UserDriveBindingProfile> & { ownerUid?: string },
+  ownerUid?: string
+): UserDriveBindingProfile {
+  const uidKey = resolveUidKey(ownerUid || profile.ownerUid);
+  assertRecordOwnership(profile.ownerUid, uidKey);
+
+  const current = loadUserDriveBinding(uidKey);
+  const mergedIds = profile.spreadsheetIds
+    ? Array.from(new Set([...profile.spreadsheetIds, ...current.spreadsheetIds]))
+    : current.spreadsheetIds;
+
+  const next: UserDriveBindingProfile = stripSensitiveKeys({
+    ownerUid: uidKey,
+    googleAccountEmail:
+      profile.googleAccountEmail !== undefined
+        ? profile.googleAccountEmail || undefined
+        : current.googleAccountEmail,
+    folderId:
+      profile.folderId !== undefined ? profile.folderId || undefined : current.folderId,
+    folderLabel:
+      profile.folderLabel !== undefined ? profile.folderLabel || undefined : current.folderLabel,
+    spreadsheetIds: mergedIds.slice(0, 60),
+    lastSuccessfulSync: profile.lastSuccessfulSync ?? current.lastSuccessfulSync,
+    updatedAt: new Date().toISOString(),
+  });
+
+  const storage = getStorage();
+  if (storage) {
+    try {
+      storage.setItem(`${DRIVE_BINDING_PREFIX}${uidKey}`, JSON.stringify(next));
+    } catch {
+      // non-fatal storage quota fallback
+    }
+  }
+  return next;
+}
+
+export function recordSpreadsheetIdInBinding(
+  spreadsheetId: string,
+  ownerUid?: string,
+  extra?: { googleAccountEmail?: string; lastSuccessfulSync?: string; folderId?: string }
+): UserDriveBindingProfile {
+  const current = loadUserDriveBinding(ownerUid);
+  const cleanId = spreadsheetId.trim();
+  const spreadsheetIds = cleanId
+    ? Array.from(new Set([cleanId, ...current.spreadsheetIds]))
+    : current.spreadsheetIds;
+  return saveUserDriveBinding(
+    {
+      ownerUid: current.ownerUid,
+      spreadsheetIds,
+      googleAccountEmail: extra?.googleAccountEmail,
+      lastSuccessfulSync: extra?.lastSuccessfulSync,
+      folderId: extra?.folderId,
+    },
+    ownerUid
+  );
 }
 
 export function loadLinkedSpreadsheetsForUser(
@@ -135,6 +265,9 @@ export function upsertLinkedSpreadsheetForUser(
     next.unshift(entry);
   }
   saveLinkedSpreadsheetsForUser(next, ownerUid);
+  recordSpreadsheetIdInBinding(entry.spreadsheetId, ownerUid, {
+    lastSuccessfulSync: entry.lastSyncedAt,
+  });
   return next;
 }
 

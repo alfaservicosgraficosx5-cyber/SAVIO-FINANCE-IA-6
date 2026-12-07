@@ -25,12 +25,17 @@ import {
   getWorkspaceSessionSnapshot,
   GoogleSpreadsheetMetadata,
   listDriveSpreadsheetFiles,
+  openGoogleDriveFolderPicker,
   openGoogleDrivePicker,
   signInWithGoogleWorkspace,
   subscribeWorkspaceAuthChange,
   uploadExcelToGoogleDrive,
   WorkspaceSessionSnapshot,
 } from '../../services/googleWorkspace';
+import {
+  listDriveFolderChildren,
+  type DriveFolderListingResult,
+} from '../../services/googleDriveFolderService';
 import {
   addColumnsInSheet,
   batchUpdateSheetRanges,
@@ -67,9 +72,13 @@ import {
   LinkedSpreadsheetEntry,
   loadLinkedSpreadsheetsForUser,
   loadSheetSyncHistoryForUser,
+  loadUserDriveBinding,
+  recordSpreadsheetIdInBinding,
   removeLinkedSpreadsheetForUser,
+  saveUserDriveBinding,
   SheetSyncHistoryEntry,
   upsertLinkedSpreadsheetForUser,
+  type UserDriveBindingProfile,
   verifyZeroPersistedWorkspaceTokens,
 } from '../../services/sheetsSyncStorage';
 import {
@@ -94,6 +103,7 @@ import { todayLocal } from '../../utils/dateLocal';
 import { usePrivacy } from '../../contexts/PrivacyContext';
 import { GoogleSignInButton } from '../GoogleSignInButton';
 import { Sheet } from '../Sheet';
+import { ExcelInteligentePanel } from './ExcelInteligentePanel';
 import {
   AlertCircle,
   AlertTriangle,
@@ -137,7 +147,8 @@ type HubSection =
   | 'EXPORTAR'
   | 'SINCRONIZAR'
   | 'HISTORICO'
-  | 'AUDITORIA';
+  | 'AUDITORIA'
+  | 'EXCEL_INTELIGENTE';
 
 type VisualSyncStatus =
   | 'CONNECTED'
@@ -186,6 +197,7 @@ const HUB_SECTIONS: Array<{
   { id: 'SINCRONIZAR', label: 'Sincronização', shortLabel: 'Sincronizar', icon: ArrowLeftRight },
   { id: 'HISTORICO', label: 'Histórico de alterações', shortLabel: 'Histórico', icon: History },
   { id: 'AUDITORIA', label: 'Auditoria e integridade', shortLabel: 'Auditoria', icon: ShieldCheck },
+  { id: 'EXCEL_INTELIGENTE', label: 'Leitor & Editor Excel', shortLabel: 'Excel IA', icon: Sparkles },
 ];
 
 export const CentralPlanilhasView: React.FC<CentralPlanilhasViewProps> = ({
@@ -228,9 +240,13 @@ export const CentralPlanilhasView: React.FC<CentralPlanilhasViewProps> = ({
   const [historyEntries, setHistoryEntries] = useState<SheetSyncHistoryEntry[]>(() =>
     loadSheetSyncHistoryForUser(currentUserUid)
   );
+  const [driveBinding, setDriveBinding] = useState<UserDriveBindingProfile>(() =>
+    loadUserDriveBinding(currentUserUid)
+  );
 
   // Drive browser state
   const [driveFiles, setDriveFiles] = useState<DrivePickedFile[]>([]);
+  const [folderListing, setFolderListing] = useState<DriveFolderListingResult | null>(null);
   const [driveSearch, setDriveSearch] = useState('');
   const [driveFilterKind, setDriveFilterKind] = useState<'ALL' | 'SHEETS' | 'EXCEL_CSV'>('ALL');
 
@@ -295,6 +311,8 @@ export const CentralPlanilhasView: React.FC<CentralPlanilhasViewProps> = ({
   useEffect(() => {
     setLinkedSheets(loadLinkedSpreadsheetsForUser(currentUserUid));
     setHistoryEntries(loadSheetSyncHistoryForUser(currentUserUid));
+    setDriveBinding(loadUserDriveBinding(currentUserUid));
+    setFolderListing(null);
   }, [currentUserUid]);
 
   useEffect(() => {
@@ -341,9 +359,31 @@ export const CentralPlanilhasView: React.FC<CentralPlanilhasViewProps> = ({
     setBannerError(null);
     setBannerStatus(null);
     try {
-      const { accessToken } = await signInWithGoogleWorkspace();
-      setAuthSnapshot(getWorkspaceSessionSnapshot());
-      setBannerStatus('Google Workspace conectado com sucesso (sessão segura em memória).');
+      const { accessToken, googleEmail, grantedScopes } = await signInWithGoogleWorkspace({
+        includeDriveReadonly: true,
+        includeSpreadsheets: true,
+        ownerUid: currentUserUid,
+      });
+      const snap = getWorkspaceSessionSnapshot();
+      setAuthSnapshot(snap);
+      const effectiveEmail = googleEmail || snap.googleEmail;
+      setDriveBinding(
+        saveUserDriveBinding(
+          {
+            googleAccountEmail: effectiveEmail,
+          },
+          currentUserUid
+        )
+      );
+      const hasReadonly =
+        grantedScopes.some((s) => s.includes('drive.readonly')) || snap.hasDriveReadonly;
+      setBannerStatus(
+        `${effectiveEmail ? `Google Workspace conectado (${effectiveEmail})` : 'Google Workspace conectado'}${
+          hasReadonly
+            ? ' com leitura de pastas (drive.readonly).'
+            : ' apenas com escopo drive.file — use o Google Picker para selecionar arquivos/pastas ou reconecte marcando leitura do Drive.'
+        }`
+      );
       const files = await listDriveSpreadsheetFiles(accessToken, driveSearch, driveFilterKind).catch(
         () => []
       );
@@ -363,9 +403,11 @@ export const CentralPlanilhasView: React.FC<CentralPlanilhasViewProps> = ({
   };
 
   const requireTokenOrNotify = (): string | null => {
-    const token = getWorkspaceAccessToken();
+    const token = getWorkspaceAccessToken({ ownerUid: currentUserUid });
     if (!token) {
-      setBannerError('Conecte sua conta Google antes de executar esta operação.');
+      setBannerError(
+        'Conecte ou reconecte sua conta Google deste usuário antes de executar esta operação.'
+      );
       return null;
     }
     return token;
@@ -462,6 +504,12 @@ export const CentralPlanilhasView: React.FC<CentralPlanilhasViewProps> = ({
         currentUserUid
       );
       setLinkedSheets(updatedRegistry);
+      setDriveBinding(
+        recordSpreadsheetIdInBinding(meta.spreadsheetId, currentUserUid, {
+          googleAccountEmail: authSnapshot.googleEmail,
+          lastSuccessfulSync: new Date().toISOString(),
+        })
+      );
 
       recordHistory({
         spreadsheetId: meta.spreadsheetId,
@@ -560,6 +608,70 @@ export const CentralPlanilhasView: React.FC<CentralPlanilhasViewProps> = ({
     } finally {
       setBusy(false);
       setReadingSheet(false);
+    }
+  };
+
+  const handleLoadDriveFolderById = async (folderId: string) => {
+    const token = requireTokenOrNotify();
+    if (!token) return;
+    setBusy(true);
+    setBannerError(null);
+    try {
+      const listing = await listDriveFolderChildren(token, folderId, {
+        linkedFileIds: linkedSheets.map((l) => l.spreadsheetId),
+        hasDriveReadonly: authSnapshot.hasDriveReadonly,
+        googleEmail: authSnapshot.googleEmail,
+      });
+      setFolderListing(listing);
+      setDriveFiles(
+        listing.files.map((f) => ({
+          id: f.id,
+          name: f.name,
+          mimeType: f.mimeType,
+          modifiedTime: f.modifiedTime,
+          url: f.webViewLink,
+        }))
+      );
+      setDriveBinding(
+        saveUserDriveBinding(
+          {
+            folderId: listing.folderId,
+            folderLabel: listing.folderName,
+            googleAccountEmail: authSnapshot.googleEmail,
+            lastSuccessfulSync: new Date().toISOString(),
+          },
+          currentUserUid
+        )
+      );
+      setBannerStatus(
+        `Pasta "${listing.folderName}" carregada (${listing.files.length} planilha(s), ${listing.subfolders.length} subpasta(s)).`
+      );
+    } catch (err) {
+      setBannerError(
+        err instanceof Error ? err.message : 'Erro ao listar arquivos da pasta no Google Drive.'
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleOpenFolderPickerAndList = async () => {
+    const token = requireTokenOrNotify();
+    if (!token) return;
+    setBusy(true);
+    setBannerError(null);
+    try {
+      const pickedFolder = await openGoogleDriveFolderPicker(token);
+      if (!pickedFolder) {
+        setBusy(false);
+        return;
+      }
+      await handleLoadDriveFolderById(pickedFolder.id);
+    } catch (err) {
+      setBannerError(
+        err instanceof Error ? err.message : 'Erro ao abrir seletor de pastas do Google Drive.'
+      );
+      setBusy(false);
     }
   };
 
@@ -1136,6 +1248,12 @@ export const CentralPlanilhasView: React.FC<CentralPlanilhasViewProps> = ({
         currentUserUid
       );
       setLinkedSheets(nextRegistry);
+      setDriveBinding(
+        recordSpreadsheetIdInBinding(activeMeta.spreadsheetId, currentUserUid, {
+          googleAccountEmail: authSnapshot.googleEmail,
+          lastSuccessfulSync: new Date().toISOString(),
+        })
+      );
       setLastSyncedNotice(true);
 
       const summaryMsg = outcome
@@ -1222,6 +1340,12 @@ export const CentralPlanilhasView: React.FC<CentralPlanilhasViewProps> = ({
         currentUserUid
       );
       setLinkedSheets(nextRegistry);
+      setDriveBinding(
+        recordSpreadsheetIdInBinding(activeMeta.spreadsheetId, currentUserUid, {
+          googleAccountEmail: authSnapshot.googleEmail,
+          lastSuccessfulSync: new Date().toISOString(),
+        })
+      );
       setLastSyncedNotice(true);
 
       recordHistory({
@@ -1392,6 +1516,56 @@ export const CentralPlanilhasView: React.FC<CentralPlanilhasViewProps> = ({
           </div>
         </div>
 
+        {/* Account, Effective Scope & Folder Binding Context */}
+        {(authSnapshot.hasToken || driveBinding.googleAccountEmail || driveBinding.folderId) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[var(--sf-surface-muted)] border border-[var(--border-default)] text-[11px] text-[var(--text-secondary)]">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
+              <span>
+                Google:{' '}
+                <strong className="text-[var(--text-primary)]">
+                  {authSnapshot.googleEmail || driveBinding.googleAccountEmail || 'Não autenticado'}
+                </strong>
+              </span>
+              {authSnapshot.hasToken && (
+                <span>
+                  Escopo:{' '}
+                  <strong className="text-[var(--text-primary)]">
+                    {authSnapshot.hasDriveReadonly
+                      ? 'drive.readonly (leitura de pastas)'
+                      : 'drive.file (via Google Picker)'}
+                  </strong>
+                </span>
+              )}
+              {driveBinding.folderId && (
+                <span className="truncate max-w-[260px]">
+                  Pasta:{' '}
+                  <strong className="text-[var(--text-primary)]">
+                    {driveBinding.folderLabel || driveBinding.folderId}
+                  </strong>
+                </span>
+              )}
+              {driveBinding.lastSuccessfulSync && (
+                <span>
+                  Último acesso:{' '}
+                  <strong className="text-[var(--text-primary)]">
+                    {new Date(driveBinding.lastSuccessfulSync).toLocaleString('pt-BR')}
+                  </strong>
+                </span>
+              )}
+            </div>
+            {driveBinding.folderId && authSnapshot.hasToken && (
+              <button
+                type="button"
+                onClick={() => void handleLoadDriveFolderById(driveBinding.folderId!)}
+                disabled={busy}
+                className="px-2.5 py-1 rounded-lg border border-[var(--border-default)] bg-[var(--sf-card-bg)] text-[11px] font-bold text-[var(--text-primary)] cursor-pointer disabled:opacity-45"
+              >
+                Reabrir pasta salva
+              </button>
+            )}
+          </div>
+        )}
+
         {/* Active Sheet Context Strip */}
         {activeMeta && (
           <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-[var(--sf-surface-muted)] border border-[var(--border-default)] text-xs">
@@ -1559,10 +1733,56 @@ export const CentralPlanilhasView: React.FC<CentralPlanilhasViewProps> = ({
                   disabled={!authSnapshot.hasToken || busy}
                   className="min-h-[44px] px-4 rounded-[var(--sf-btn-radius,10px)] border border-[var(--border-default)] bg-[var(--sf-surface-muted)] text-[var(--text-primary)] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
                 >
-                  <FolderOpen size={15} className="text-[var(--icon-primary)]" /> Google Picker
+                  <FileSpreadsheet size={15} className="text-[var(--icon-primary)]" /> Google Picker (Arquivos)
+                </button>
+                <button
+                  type="button"
+                  onClick={handleOpenFolderPickerAndList}
+                  disabled={!authSnapshot.hasToken || busy}
+                  className="min-h-[44px] px-4 rounded-[var(--sf-btn-radius,10px)] border border-[var(--border-default)] bg-[var(--sf-surface-muted)] text-[var(--text-primary)] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
+                >
+                  <FolderOpen size={15} className="text-[var(--icon-primary)]" /> Selecionar pasta (Picker)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleLoadDriveFolderById('root')}
+                  disabled={!authSnapshot.hasToken || busy}
+                  className="min-h-[44px] px-4 rounded-[var(--sf-btn-radius,10px)] border border-[var(--border-default)] bg-[var(--sf-surface-muted)] text-[var(--text-primary)] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
+                >
+                  <HardDrive size={15} className="text-[var(--icon-primary)]" /> Meu Drive (Raiz)
                 </button>
               </div>
             </div>
+
+            {folderListing && (
+              <div className="p-3 rounded-xl border border-[var(--border-default)] bg-[var(--sf-surface-muted)] space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-bold text-[var(--text-primary)]">
+                    Pasta ativa: {folderListing.folderName} ({folderListing.files.length} planilha(s))
+                  </span>
+                  {folderListing.partialPermissionWarning && (
+                    <span className="text-[11px] text-amber-700 dark:text-amber-300">
+                      {folderListing.partialPermissionWarning}
+                    </span>
+                  )}
+                </div>
+                {folderListing.subfolders.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {folderListing.subfolders.map((sub) => (
+                      <button
+                        key={sub.id}
+                        type="button"
+                        onClick={() => void handleLoadDriveFolderById(sub.id)}
+                        disabled={busy}
+                        className="px-2.5 py-1 rounded-lg border border-[var(--border-default)] bg-[var(--sf-card-bg)] text-[11px] font-semibold text-[var(--text-primary)] inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <FolderOpen size={12} /> {sub.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             {authSnapshot.hasToken && (
               <form
@@ -2801,6 +3021,8 @@ export const CentralPlanilhasView: React.FC<CentralPlanilhasViewProps> = ({
           )}
         </div>
       )}
+
+      {section === 'EXCEL_INTELIGENTE' && <ExcelInteligentePanel />}
 
       {/* MODALS / CONFIRMATION SHEETS */}
       {/* 1. Create Spreadsheet Modal */}

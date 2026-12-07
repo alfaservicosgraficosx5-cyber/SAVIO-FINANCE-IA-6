@@ -3512,6 +3512,8 @@ export default function App() {
               accounts={derivedAccounts}
               transactions={transactions}
               theme={theme}
+              currentUserUid={currentUser?.uid}
+              currentUserEmail={currentUser?.email ?? undefined}
               onUpdateDataset={setSalaryData}
               onBackupBeforeImport={() => backupSalaryBeforeImport()}
               onLinkSalaryToTransaction={handleLinkSalaryToTransaction}

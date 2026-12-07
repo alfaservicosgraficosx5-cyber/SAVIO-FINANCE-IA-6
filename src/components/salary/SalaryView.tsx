@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   MONTHS_PT_FULL,
   MONTHS_PT_SHORT,
@@ -32,10 +32,21 @@ import { formatarValor } from '../../utils/formatters';
 import { todayLocal } from '../../utils/dateUtils';
 import { sanitizeCellForSheet } from '../../utils/sheetGuard';
 import { generateEntityId } from '../../domain/common/id';
+import {
+  getWorkspaceAccessToken,
+  getWorkspaceSessionSnapshot,
+} from '../../services/googleWorkspace';
+import {
+  loadPendingSalaryBatches,
+  loadSalarySheetLinks,
+  normalizeSalarySheetUid,
+} from '../../services/salary/salarySheetStorage';
+import { checkLinkedSpreadsheetForUpdates } from '../../domain/salary/SalarySpreadsheetSyncService';
 import { SalaryDashboard } from './SalaryDashboard';
 import { SalaryTable } from './SalaryTable';
 import { SalaryCharts } from './SalaryCharts';
 import SalaryImport from './SalaryImport';
+import { SalaryDriveImport } from './SalaryDriveImport';
 import { Sheet } from '../Sheet';
 import {
   Archive,
@@ -44,6 +55,7 @@ import {
   BarChart3,
   Briefcase,
   CalendarPlus,
+  Cloud,
   Download,
   Edit3,
   FileSpreadsheet,
@@ -60,13 +72,16 @@ type SalaryAreaTab =
   | 'evolution'
   | 'adjustments'
   | 'extras'
-  | 'reports';
+  | 'reports'
+  | 'linkedSheets';
 
 interface SalaryViewProps {
   dataset: SalaryDataset;
   accounts: Account[];
   transactions?: Transaction[];
   theme?: 'light' | 'dark';
+  currentUserUid?: string;
+  currentUserEmail?: string;
   onUpdateDataset: (updater: (prev: SalaryDataset) => SalaryDataset) => void;
   onBackupBeforeImport: () => void;
   onLinkSalaryToTransaction: (recordId: string, accountId: string) => void;
@@ -82,6 +97,8 @@ export const SalaryView: React.FC<SalaryViewProps> = ({
   accounts,
   transactions = [],
   theme = 'light',
+  currentUserUid,
+  currentUserEmail,
   onUpdateDataset,
   onBackupBeforeImport,
   onLinkSalaryToTransaction,
@@ -91,6 +108,7 @@ export const SalaryView: React.FC<SalaryViewProps> = ({
   const now = new Date();
   const currentYearDefault = now.getFullYear();
   const currentMonthDefault = now.getMonth() + 1;
+  const effectiveUid = normalizeSalarySheetUid(currentUserUid);
 
   const [areaTab, setAreaTab] = useState<SalaryAreaTab>('overview');
   const [selectedYear, setSelectedYear] = useState<number>(currentYearDefault);
@@ -98,6 +116,60 @@ export const SalaryView: React.FC<SalaryViewProps> = ({
   const [customYears, setCustomYears] = useState<number[]>([]);
   const [showImportPanel, setShowImportPanel] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [pendingLinkedCount, setPendingLinkedCount] = useState<number>(() => {
+    const batches = loadPendingSalaryBatches(effectiveUid);
+    return Object.values(batches).reduce((sum, b) => sum + (b?.items?.length || 0), 0);
+  });
+  const [expiredSessionPrompt, setExpiredSessionPrompt] = useState(false);
+  const openCheckRanRef = useRef(false);
+
+  useEffect(() => {
+    const batches = loadPendingSalaryBatches(effectiveUid);
+    setPendingLinkedCount(
+      Object.values(batches).reduce((sum, b) => sum + (b?.items?.length || 0), 0)
+    );
+  }, [effectiveUid]);
+
+  // Estratégia 13.B: ao abrir Salários e Rendas, verificar atualizações pendentes
+  // respeitando a validade da sessão e sem apagar vínculos caso expirada.
+  useEffect(() => {
+    if (openCheckRanRef.current) return;
+    openCheckRanRef.current = true;
+    const savedLinks = loadSalarySheetLinks(effectiveUid).filter((l) => l.syncEnabled);
+    if (savedLinks.length === 0) return;
+
+    const session = getWorkspaceSessionSnapshot();
+    const token = getWorkspaceAccessToken();
+    if (!token) {
+      if (session.status === 'EXPIRED') {
+        setExpiredSessionPrompt(true);
+      }
+      return;
+    }
+
+    let cancelled = false;
+    (async () => {
+      for (const link of savedLinks) {
+        if (cancelled) break;
+        await checkLinkedSpreadsheetForUpdates({
+          token,
+          link,
+          uid: effectiveUid,
+          currentDataset: dataset,
+        });
+      }
+      if (!cancelled) {
+        const batches = loadPendingSalaryBatches(effectiveUid);
+        setPendingLinkedCount(
+          Object.values(batches).reduce((sum, b) => sum + (b?.items?.length || 0), 0)
+        );
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [effectiveUid]);
 
   // Source CRUD sheet
   const [sourceSheetOpen, setSourceSheetOpen] = useState(false);
@@ -597,7 +669,7 @@ export const SalaryView: React.FC<SalaryViewProps> = ({
     URL.revokeObjectURL(url);
   };
 
-  const areaTabs: Array<{ id: SalaryAreaTab; label: string; icon: React.ComponentType<{ size?: number }> }> = [
+  const areaTabs: Array<{ id: SalaryAreaTab; label: string; icon: React.ComponentType<{ size?: number }>; badgeCount?: number }> = [
     { id: 'overview', label: 'Visão geral', icon: LayoutDashboard },
     { id: 'sources', label: 'Cadastro de salários', icon: Briefcase },
     { id: 'monthly', label: 'Histórico mensal', icon: Table2 },
@@ -605,6 +677,7 @@ export const SalaryView: React.FC<SalaryViewProps> = ({
     { id: 'adjustments', label: 'Reajustes salariais', icon: Award },
     { id: 'extras', label: 'Outras fontes de renda', icon: Plus },
     { id: 'reports', label: 'Relatórios e comparativos', icon: BarChart3 },
+    { id: 'linkedSheets', label: 'Planilhas Vinculadas', icon: Cloud, badgeCount: pendingLinkedCount },
   ];
 
   const sourceMap = useMemo(
@@ -692,7 +765,27 @@ export const SalaryView: React.FC<SalaryViewProps> = ({
         />
       )}
 
-      {/* 7 Sub-Areas Segmented Navigation */}
+      {(pendingLinkedCount > 0 || expiredSessionPrompt) && areaTab !== 'linkedSheets' && (
+        <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="text-xs sm:text-sm font-semibold text-amber-900 dark:text-amber-100">
+            {pendingLinkedCount > 0
+              ? `Planilhas Vinculadas: ${pendingLinkedCount} alteração(ões) pendente(s) para revisão.`
+              : 'Sessão Google expirada. Reconecte na aba Planilhas Vinculadas sem perder seus vínculos.'}
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setExpiredSessionPrompt(false);
+              setAreaTab('linkedSheets');
+            }}
+            className="min-h-9 px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold cursor-pointer self-start sm:self-center shrink-0"
+          >
+            Abrir Planilhas Vinculadas
+          </button>
+        </div>
+      )}
+
+      {/* 8 Sub-Areas Segmented Navigation */}
       <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
         {areaTabs.map((tab) => {
           const Icon = tab.icon;
@@ -710,6 +803,11 @@ export const SalaryView: React.FC<SalaryViewProps> = ({
             >
               <Icon size={14} />
               <span>{tab.label}</span>
+              {tab.badgeCount && tab.badgeCount > 0 ? (
+                <span className="px-1.5 py-0.5 rounded-md bg-amber-500 text-white text-[10px] font-bold">
+                  {tab.badgeCount}
+                </span>
+              ) : null}
             </button>
           );
         })}
@@ -1161,6 +1259,19 @@ export const SalaryView: React.FC<SalaryViewProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {/* AREA 8: PLANILHAS VINCULADAS (GOOGLE DRIVE & SHEETS) */}
+      {areaTab === 'linkedSheets' && (
+        <SalaryDriveImport
+          dataset={dataset}
+          currentUserUid={currentUserUid}
+          currentUserEmail={currentUserEmail}
+          onUpdateDataset={onUpdateDataset}
+          onBackupBeforeImport={onBackupBeforeImport}
+          onPendingCountChange={(cnt) => setPendingLinkedCount(cnt)}
+          onToast={showToast}
+        />
       )}
 
       {/* SHEET: ADD / EDIT SALARY SOURCE */}

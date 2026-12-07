@@ -140,6 +140,25 @@ export const AuditCardInvoiceRequestSchema = z
     message: 'Envie um arquivo PDF, imagem (PNG/JPG/WEBP) ou CSV válido para auditoria da fatura.',
   });
 
+export const ExcelQueryRequestSchema = z.object({
+  question: z.string().min(1).max(600),
+  deterministicAnswer: z.string().min(1).max(3000),
+  periodConsulted: z.string().max(200).default(''),
+  sourceSheets: z.array(z.string().max(120)).max(30).default([]),
+  highlights: z
+    .array(
+      z.object({
+        label: z.string().max(240),
+        value: z.string().max(120),
+        sheetName: z.string().max(120),
+        rowNumber: z.number().optional(),
+      })
+    )
+    .max(20)
+    .default([]),
+  workbookContext: z.record(z.string(), z.unknown()).optional(),
+});
+
 export function isOriginAllowedForAi(params: {
   origin?: string;
   referer?: string;

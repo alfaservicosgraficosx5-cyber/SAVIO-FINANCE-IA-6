@@ -287,18 +287,38 @@ async function googleRequest<T>(
   if (res.ok) {
     return (res.status === 204 ? {} : await res.json()) as T;
   }
-  if (res.status === 401) {
-    clearWorkspaceToken();
-    throw new Error('Sessão Google expirada (401). Conecte novamente.');
-  }
   const errData = await res.json().catch(() => ({}));
   const apiMsg: string | undefined = errData?.error?.message;
-  const hint =
-    res.status === 403 || res.status === 404
-      ? ' Se a planilha não foi criada por este app, use "Escolher no Drive" para liberar o acesso. Confirme também que as APIs Google Drive, Google Sheets e Google Picker estão ativadas no projeto.'
-      : '';
+  if (res.status === 400) {
+    throw new Error(
+      `Requisição inválida ao Google Sheets/Drive (400): ${apiMsg || 'verifique os parâmetros e IDs.'}`
+    );
+  }
+  if (res.status === 401) {
+    clearWorkspaceToken();
+    throw new Error('Autenticação Google inválida ou expirada (401). Conecte novamente.');
+  }
+  if (res.status === 403) {
+    throw new Error(
+      `Falta de permissão ou escopo no Google (403): ${
+        apiMsg || 'se a planilha não foi criada pelo app, use "Escolher no Drive" para liberar o acesso.'
+      }`
+    );
+  }
+  if (res.status === 404) {
+    throw new Error(
+      `Arquivo ou pasta não encontrado no Google Drive/Sheets (404): ${
+        apiMsg || 'confirme se o ID existe, não está na lixeira e foi compartilhado com a conta Google conectada.'
+      }`
+    );
+  }
+  if (res.status === 429) {
+    throw new Error(
+      'Limite de requisições da API do Google atingido (429). Aguarde alguns segundos e tente novamente.'
+    );
+  }
   const base = `${fallbackMessage}${apiMsg ? `: ${apiMsg}` : ` (${res.status})`}`.replace(/\.$/, '');
-  throw new Error(`${base}.${hint}`);
+  throw new Error(`${base}.`);
 }
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
@@ -335,7 +355,7 @@ function writeSyncState(spreadsheetId: string, modifiedTime: string) {
 async function getModifiedTime(token: string, spreadsheetId: string): Promise<string> {
   const meta = await googleRequest<{ modifiedTime?: string }>(
     token,
-    `${DRIVE_API}/${encodeURIComponent(spreadsheetId)}?fields=modifiedTime`,
+    `${DRIVE_API}/${encodeURIComponent(spreadsheetId)}?fields=modifiedTime&supportsAllDrives=true`,
     undefined,
     'Falha ao consultar a planilha no Google Drive'
   );

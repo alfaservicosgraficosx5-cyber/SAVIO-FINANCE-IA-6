@@ -1,0 +1,603 @@
+PROMPT DE IMPLEMENTAÇÃO
+IMPORTAÇÃO INTELIGENTE E SINCRONIZAÇÃO DE PLANILHAS DO GOOGLE DRIVE
+Projeto: Sávio Finanças IA
+
+PAPEL DA IA
+Atue como Engenheiro de Software Sênior e Arquiteto de Sistemas Financeiros, com experiência em React, TypeScript, Firebase, Google Drive API e Google Sheets API.
+
+MISSÃO
+Analise o repositório existente do Sávio Finanças e implemente, diretamente na arquitetura atual, uma solução para localizar, visualizar, selecionar, importar e sincronizar planilhas do Google Drive com o módulo Salários e Rendas.
+
+Não crie uma aplicação separada. Reutilize os serviços existentes, preserve os dados e todas as funcionalidades atuais. Não entregue apenas explicações ou pseudocódigo: implemente, teste e documente o que foi efetivamente realizado.
+
+============================================================
+1. RESULTADO ESPERADO
+============================================================
+
+Criar, dentro de Salários e Rendas, a funcionalidade “Planilhas Vinculadas”, que permita:
+
+1. Conectar a conta Google do usuário.
+2. Selecionar arquivos pelo Google Picker ou informar links.
+3. Acessar uma pasta específica do Google Drive e listar seus arquivos acessíveis.
+4. Abrir uma planilha dentro do aplicativo e visualizar sua estrutura.
+5. Reconhecer abas, cabeçalhos, linhas, colunas, fórmulas, datas e valores.
+6. Selecionar células, colunas e intervalos que serão importados.
+7. Mapear os dados da planilha para os campos do Sávio Finanças.
+8. Salvar o vínculo e o mapeamento para reutilização.
+9. Comparar os dados atuais com os últimos dados importados.
+10. Identificar inclusões, alterações, aumentos, reduções, remoções na origem e conflitos.
+11. Exibir uma notificação clara sobre o que mudou.
+12. Permitir aprovar, ignorar ou adiar cada alteração antes de atualizar os dados financeiros.
+13. Manter histórico, rastreabilidade e possibilidade de desfazer atualizações confirmadas.
+
+A experiência deve funcionar em desktop, tablet e celular.
+
+============================================================
+2. FONTES INICIAIS DO GOOGLE DRIVE
+============================================================
+
+Cadastrar as quatro planilhas abaixo como sugestões iniciais de vínculo. Não presumir que estejam acessíveis nem assumir nomes de abas ou estruturas sem consultar a API.
+
+PLANILHA 1
+URL:
+https://docs.google.com/spreadsheets/d/1y8oyS9Bdk9qD-JapGSrN9IwZtGTH1DpzT4Qdd_lSixs/edit?usp=drive_link
+ID: 1y8oyS9Bdk9qD-JapGSrN9IwZtGTH1DpzT4Qdd_lSixs
+
+PLANILHA 2
+URL:
+https://docs.google.com/spreadsheets/d/1u1VdPOA4pxwz4UT5yuxA5hxVoeuhicqFfBo5BS4S_r4/edit?usp=drive_link
+ID: 1u1VdPOA4pxwz4UT5yuxA5hxVoeuhicqFfBo5BS4S_r4
+
+PLANILHA 3
+URL:
+https://docs.google.com/spreadsheets/d/1pQvvFasa8w2lAUEJAvJayMEk2clkbS723vCzd3Lp3c0/edit?usp=drive_link
+ID: 1pQvvFasa8w2lAUEJAvJayMEk2clkbS723vCzd3Lp3c0
+
+PLANILHA 4
+URL:
+https://docs.google.com/spreadsheets/d/1soOfPRL1rw4CDJH77VwBKhcVX3opQPuRxNWDVaBWTh0/edit?usp=drive_link
+ID: 1soOfPRL1rw4CDJH77VwBKhcVX3opQPuRxNWDVaBWTh0
+
+PASTA PRINCIPAL DO GOOGLE DRIVE
+URL:
+https://drive.google.com/drive/folders/1X2UZSQWIg-_U1Fk3LZSfp_gtqCbWKW-Z?usp=sharing
+ID: 1X2UZSQWIg-_U1Fk3LZSfp_gtqCbWKW-Z
+
+A pasta deverá funcionar como fonte de descoberta e listagem de arquivos. O usuário selecionará quais arquivos deseja vincular. Não importar automaticamente tudo o que estiver na pasta.
+
+Regras:
+- Listar arquivos e subpastas acessíveis.
+- Reconhecer Google Sheets, Excel (.xlsx/.xls) e CSV.
+- Exibir nome, tipo, ID e data de modificação.
+- Permitir abrir/visualizar cada arquivo antes da importação.
+- Identificar arquivos novos ou modificados em verificações posteriores.
+- Permitir cadastrar outras pastas futuramente.
+- Tratar a pasta como somente leitura. Nunca renomear, excluir, sobrescrever ou editar arquivos originais.
+- Não presumir que o acesso à pasta concede acesso automático a todos os arquivos internos.
+- Se um arquivo não estiver acessível, informar o motivo e orientar o usuário sobre conta, compartilhamento ou permissão.
+
+============================================================
+3. AUDITORIA OBRIGATÓRIA ANTES DE CODIFICAR
+============================================================
+
+Inspecione primeiro estes arquivos:
+
+- src/services/googleWorkspace.ts
+- src/services/googleSheetsEditorService.ts
+- src/services/googleSheetsSyncService.ts
+- src/services/sheetsSyncStorage.ts
+- src/services/salaryExcelImport.ts
+- src/domain/imports/SpreadsheetImportService.ts
+- src/components/sheets/CentralPlanilhasView.tsx
+- src/components/salary/SalaryView.tsx
+- src/components/salary/SalaryImport.tsx
+- src/types-sub/salary.ts
+- src/utils/__tests__/centralPlanilhasGoogle.test.ts
+
+Inspecione também:
+- autenticação e contexto do usuário;
+- estrutura e regras do Firebase/Firestore;
+- modelos SalarySource, SalaryRecord e SalaryDataset;
+- persistência dos salários;
+- backup e recuperação;
+- notificações;
+- permissões Google OAuth;
+- responsividade;
+- dependências e scripts do package.json.
+
+O repositório já possui recursos de autenticação Google, Drive Picker, leitura de planilhas, sincronização, histórico e importação financeira. Confirme o estado real do código antes de decidir o que reutilizar. Não recrie serviços existentes nem presuma que uma função esteja pronta apenas porque existe um arquivo com esse nome.
+
+Produza um breve diagnóstico técnico antes da implementação, indicando o que será reutilizado, ampliado, corrigido ou criado.
+
+============================================================
+4. INTERFACE: ABA PLANILHAS VINCULADAS
+============================================================
+
+Integrar a nova funcionalidade em:
+src/components/salary/SalaryView.tsx
+
+Adicionar a opção “Planilhas Vinculadas” à navegação existente de Salários e Rendas, preservando as demais áreas, como visão geral, fontes de renda, evolução mensal/anual, ajustes, receitas extras e relatórios.
+
+A tela deverá apresentar:
+- Conectar conta Google.
+- Adicionar planilha por link.
+- Selecionar planilha pelo Google Picker.
+- Acessar a pasta principal do Drive.
+- Listar arquivos e subpastas acessíveis.
+- Exibir planilhas já vinculadas.
+- Mostrar última verificação e última sincronização.
+- Mostrar estado da conexão e alterações pendentes.
+- Abrir configuração de cada vínculo.
+- Consultar histórico.
+- Atualizar agora.
+
+Cada arquivo deverá ter configuração, mapeamento, histórico e estado de sincronização próprios. Não misturar dados de fontes diferentes sem regra explícita.
+
+Não criar uma segunda Central de Planilhas. Integrar a experiência à arquitetura e à navegação já existentes.
+
+============================================================
+5. LEITURA E PRÉ-VISUALIZAÇÃO INTELIGENTE
+============================================================
+
+Criar ou adaptar componentes e serviços conforme a arquitetura encontrada. Sugestões de nomes, a ajustar ao padrão real do projeto:
+
+- src/components/salary/SalaryDriveImport.tsx
+- src/components/salary/SalarySheetPreview.tsx
+- src/components/salary/SalaryColumnMapping.tsx
+- src/domain/salary/SalarySpreadsheetParser.ts
+
+O leitor deverá:
+1. Consultar metadados do arquivo.
+2. Identificar e listar todas as abas.
+3. Permitir selecionar a aba desejada.
+4. Ler o intervalo utilizado.
+5. Reconhecer possíveis cabeçalhos.
+6. Identificar células vazias, fórmulas, erros de fórmula, datas e números.
+7. Interpretar valores monetários brasileiros, como R$ 1.234,56.
+8. Exibir uma prévia antes de importar.
+9. Permitir ajustar a leitura quando o reconhecimento automático falhar.
+
+Suportar pelo menos estas estruturas:
+
+Formato horizontal:
+Instituição | Ano | Janeiro | Fevereiro | Março | Abril | Maio | Junho | Julho | Agosto | Setembro | Outubro | Novembro | Dezembro
+
+Formato vertical:
+Instituição | Ano | Mês | Valor | Categoria
+
+Não fixar a leitura na aba “Planilha1” nem no intervalo A1:O24. Manter compatibilidade com o importador atual, mas permitir abas, intervalos e formatos diferentes.
+
+============================================================
+6. SELEÇÃO DE CÉLULAS E MAPEAMENTO
+============================================================
+
+Criar uma interface simples para o usuário selecionar:
+- aba de origem;
+- linha do cabeçalho;
+- coluna ou conjunto de colunas;
+- intervalo de células;
+- linha inicial e final;
+- colunas que devem ser ignoradas;
+- linhas de totalização que devem ser excluídas.
+
+Permitir selecionar visualmente na prévia e também informar manualmente um intervalo A1, por exemplo A1:O24.
+
+Exemplo de mapeamento inicial, apenas como sugestão editável:
+- Coluna A: instituição/fonte.
+- Coluna B: ano.
+- Colunas C:N: meses.
+- Coluna O: ignorar, se não for necessária.
+
+Associar as colunas aos campos existentes no aplicativo:
+- instituição;
+- fonte de renda;
+- categoria;
+- ano;
+- mês;
+- valor;
+- situação;
+- observações.
+
+O reconhecimento automático deve sugerir o mapeamento, mas o usuário poderá corrigir tudo manualmente.
+
+Adicionar o botão “Salvar configuração da planilha”. Reutilizar o mapeamento salvo na próxima leitura, permitindo editá-lo posteriormente.
+
+============================================================
+7. INTEGRAÇÃO COM SALÁRIOS E RENDAS
+============================================================
+
+Criar ou adaptar, conforme a arquitetura real:
+
+- src/domain/salary/SalarySpreadsheetSyncService.ts
+- src/domain/salary/SalarySpreadsheetDiff.ts
+- src/domain/salary/SalarySpreadsheetValidator.ts
+- src/services/salary/salarySheetStorage.ts
+
+Antes de criar arquivos, verificar se já existem serviços equivalentes.
+
+Comparar três conjuntos:
+1. Dados anteriormente importados da fonte.
+2. Dados atuais lidos na planilha.
+3. Dados atualmente registrados no Sávio Finanças.
+
+Usar uma chave estável compatível com o modelo atual. Como referência, avaliar:
+sourceId + referenceYear + referenceMonth
+
+A chave deve considerar também a fonte/instituição e evitar colisões entre registros diferentes. Não alterar o modelo existente sem migração compatível.
+
+Detectar:
+- novo salário ou nova receita;
+- aumento;
+- redução;
+- alteração de valor;
+- alteração de categoria;
+- novo mês preenchido;
+- mês que antes tinha valor e agora está vazio;
+- nova fonte de renda;
+- fonte ausente na origem;
+- alteração retroativa;
+- conflito entre valor da planilha e edição manual no aplicativo.
+
+Regras financeiras:
+- Célula vazia não significa valor zero.
+- Não excluir registros financeiros automaticamente.
+- Não duplicar registros em sincronizações repetidas.
+- Não sobrescrever edição manual sem apresentar conflito.
+- Não alterar dados existentes sem aprovação do usuário.
+- Preservar precisão monetária e convenções já utilizadas no projeto.
+
+============================================================
+8. COMPARAÇÃO, APROVAÇÃO E NOTIFICAÇÕES
+============================================================
+
+Criar uma visualização de diferenças antes de aplicar mudanças.
+
+Exemplo ilustrativo de layout, não usar como dado real:
+“Planilha atualizada: foram identificadas 3 alterações.”
+- Fonte: valor anterior R$ 3.992,00; novo valor R$ 4.150,00; diferença +R$ 158,00.
+- Fonte: valor anterior R$ 361,60; novo valor R$ 401,60; diferença +R$ 40,00.
+- Nova receita: apresentar a fonte e o valor lidos da planilha.
+
+A interface deverá permitir:
+- aprovar todas as alterações;
+- aprovar alterações individualmente;
+- ignorar alterações;
+- adiar a decisão;
+- abrir comparação detalhada.
+
+Mostrar data da leitura e quantidade de alterações. Não apresentar exemplos como se fossem dados reais.
+
+As notificações devem ser acessíveis dentro do aplicativo e adaptadas para telas pequenas.
+
+============================================================
+9. HISTÓRICO, AUDITORIA E DESFAZER
+============================================================
+
+Registrar por operação:
+- ID e nome do arquivo;
+- ID e nome da aba;
+- intervalo utilizado;
+- data e hora da leitura;
+- usuário responsável;
+- quantidade de linhas/registros lidos;
+- quantidade de inclusões, alterações e conflitos;
+- alterações aprovadas e ignoradas;
+- valores anteriores e novos;
+- resultado da operação.
+
+Permitir consultar o histórico por planilha e identificar qual operação alterou cada registro salarial.
+
+Implementar opção de desfazer uma atualização confirmada, restaurando os valores anteriores sem apagar o registro da operação original. Validar conflitos antes de restaurar para não sobrescrever alterações posteriores.
+
+============================================================
+10. MODELOS E TIPOS TYPESCRIPT
+============================================================
+
+Criar ou adaptar tipos compatíveis com os modelos existentes. Não duplicar SalarySource, SalaryRecord ou SalaryDataset.
+
+Como referência, um vínculo poderá conter:
+- id;
+- ownerUid;
+- spreadsheetId;
+- title;
+- spreadsheetUrl;
+- sheetId;
+- sheetName;
+- rangeA1;
+- mapping;
+- syncEnabled;
+- lastCheckedAt;
+- lastModifiedTime;
+- lastSignature;
+- createdAt;
+- updatedAt.
+
+Cada diferença poderá conter:
+- id;
+- sourceId;
+- referenceYear;
+- referenceMonth;
+- previousAmount;
+- newAmount;
+- difference;
+- changeType: NEW, INCREASE, DECREASE, MODIFIED, REMOVED ou CONFLICT;
+- status: PENDING, APPROVED, IGNORED ou CONFLICT;
+- detectedAt.
+
+Adapte nomes, tipos e datas ao padrão real do repositório. Use tipos monetários e validações já adotados pelo sistema.
+
+============================================================
+11. SERVIÇO DE PASTA DO GOOGLE DRIVE
+============================================================
+
+Criar ou adaptar um serviço equivalente a:
+src/services/googleDriveFolderService.ts
+
+Responsabilidades:
+- validar o ID da pasta;
+- consultar metadados;
+- listar arquivos e subpastas acessíveis;
+- identificar MIME types;
+- obter datas de modificação;
+- paginar resultados;
+- identificar arquivos novos ou modificados;
+- respeitar permissões do usuário.
+
+Para listar filhos da pasta, avaliar a consulta da Google Drive API:
+'1X2UZSQWIg-_U1Fk3LZSfp_gtqCbWKW-Z' in parents and trashed = false
+
+Usar files.list com os campos necessários, paginação e tratamento de erros. Não fazer uma única consulta presumindo que todos os resultados caberão em uma página.
+
+Monitoramento da pasta:
+1. Atualizar a listagem quando o usuário solicitar.
+2. Comparar IDs, datas de modificação e, quando possível, assinatura/hash do conteúdo.
+3. Identificar arquivos novos e arquivos alterados.
+4. Informar quando um arquivo vinculado tiver sido removido ou ficar inacessível.
+5. Nunca apagar os dados já importados porque um arquivo desapareceu da pasta.
+6. Solicitar que o usuário selecione e configure arquivos novos antes de importar.
+
+A pasta é uma fonte de leitura, não um destino de gravação.
+
+============================================================
+12. GOOGLE OAUTH, API E SEGURANÇA
+============================================================
+
+Reutilizar:
+- src/services/googleWorkspace.ts
+- src/services/googleSheetsEditorService.ts
+
+Auditar os escopos já configurados. O escopo drive.file não concede acesso irrestrito a todo o Drive. A aplicação deverá usar o Google Picker e os fluxos autorizados para obter acesso aos arquivos selecionados. Para a pasta compartilhada, validar se a conta autenticada realmente consegue listar a pasta e ler cada arquivo.
+
+Não tornar arquivos públicos automaticamente. Não presumir que possuir o link significa possuir autorização.
+
+Nunca armazenar access token, refresh token, client secret, senha ou credenciais em localStorage, sessionStorage ou Firestore. Manter tokens em memória conforme a implementação atual e as recomendações de segurança do projeto.
+
+Validar IDs, URLs, permissões e respostas da API. Tratar token expirado, conta errada, arquivo removido, acesso negado, limite de API e falhas de rede sem perder configurações ou dados já salvos.
+
+Não ampliar escopos OAuth sem necessidade. Se um escopo adicional for indispensável, explicar o motivo e implementar o fluxo de consentimento apropriado.
+
+============================================================
+13. ESTRATÉGIA DE ATUALIZAÇÃO
+============================================================
+
+Implementar inicialmente:
+
+A. Atualizar agora
+- O usuário aciona a leitura das fontes vinculadas.
+- O sistema consulta a origem, compara e apresenta diferenças.
+
+B. Verificar ao abrir
+- Ao abrir Salários e Rendas, verificar atualizações pendentes respeitando a validade da sessão e evitando chamadas excessivas.
+- Se a sessão tiver expirado, solicitar reconexão sem apagar vínculos.
+
+C. Atualização periódica futura
+- Preparar a arquitetura para verificação em segundo plano por serviço de servidor, se houver infraestrutura adequada.
+- Não depender de timers do navegador para prometer sincronização com o aplicativo fechado.
+- Não prometer notificações em segundo plano sem implementar e testar a infraestrutura necessária.
+
+============================================================
+14. PERSISTÊNCIA, ISOLAMENTO E BACKUP
+============================================================
+
+Reutilizar Firebase e armazenamento atual. Avaliar persistência no Firestore para disponibilizar configurações em mais de um dispositivo.
+
+Separar logicamente:
+- configuração do vínculo;
+- mapeamento;
+- snapshot da última leitura;
+- alterações pendentes;
+- histórico de sincronização.
+
+Isolar todos os dados por UID e validar regras de segurança do Firestore.
+
+Antes de aplicar alterações financeiras em lote:
+- criar backup ou snapshot recuperável;
+- validar todos os registros;
+- evitar atualização parcial;
+- usar transação ou estratégia de lote com recuperação;
+- registrar o resultado da operação.
+
+============================================================
+15. EXPERIÊNCIA MOBILE
+============================================================
+
+Validar desktop, tablet, Android e navegador mobile.
+
+No celular:
+- textos curtos;
+- botões acessíveis;
+- prévia simplificada;
+- seleção de campos confortável;
+- tabelas responsivas, com cartões ou rolagem controlada;
+- notificações compactas;
+- valores anteriores e novos legíveis;
+- ações de aprovar/ignorar claramente visíveis;
+- evitar telas excessivamente longas.
+
+Manter a identidade visual e os padrões de navegação do Sávio Finanças.
+
+============================================================
+16. TESTES OBRIGATÓRIOS
+============================================================
+
+Criar ou ampliar testes para:
+1. leitura horizontal;
+2. leitura vertical;
+3. meses em português;
+4. reconhecimento de ano;
+5. moeda brasileira R$ 1.234,56;
+6. valores numéricos;
+7. células vazias;
+8. fórmulas e erros de fórmula;
+9. abas com nomes diferentes;
+10. intervalos personalizados;
+11. mapeamento salvo;
+12. arquivos novos na pasta;
+13. arquivos modificados;
+14. paginação da lista do Drive;
+15. arquivo sem permissão;
+16. identificação de duplicidade;
+17. novo salário;
+18. aumento;
+19. redução;
+20. alteração retroativa;
+21. conflito com edição manual;
+22. remoção na origem sem apagar dados locais;
+23. token expirado;
+24. isolamento entre usuários;
+25. histórico;
+26. desfazer atualização;
+27. backup;
+28. sincronização repetida sem duplicação.
+
+Sugestões de arquivos de teste, ajustar ao padrão encontrado:
+- src/domain/salary/__tests__/SalarySpreadsheetParser.test.ts
+- src/domain/salary/__tests__/SalarySpreadsheetDiff.test.ts
+- src/domain/salary/__tests__/SalarySpreadsheetSyncService.test.ts
+- src/services/salary/__tests__/salarySheetStorage.test.ts
+- testes para googleDriveFolderService.
+
+Simular as APIs Google nos testes automatizados. Não depender das planilhas pessoais reais para executar a suíte de testes.
+
+============================================================
+17. COMANDOS DE INSTALAÇÃO, EXECUÇÃO E VALIDAÇÃO
+============================================================
+
+Antes de executar comandos:
+1. Verificar package.json.
+2. Identificar o gerenciador de pacotes pelo lockfile existente.
+3. Usar o gerenciador já adotado no projeto.
+4. Não misturar npm, pnpm, yarn ou bun no mesmo fluxo.
+5. Não atualizar dependências sem necessidade.
+
+Se o projeto utilizar npm e package-lock.json:
+
+Instalar dependências:
+npm install
+
+Verificar tipos e lint:
+npm run lint
+
+Executar testes:
+npm test
+
+Gerar build de produção:
+npm run build
+
+Executar ambiente de desenvolvimento:
+npm run dev
+
+Se o repositório usar outro gerenciador, usar os comandos equivalentes e preservar o lockfile. Não executar npm install cegamente se o projeto usar bun.lock, pnpm-lock.yaml ou yarn.lock.
+
+Depois da implementação:
+- executar lint/typecheck;
+- executar todos os testes;
+- executar build;
+- iniciar o ambiente de desenvolvimento;
+- testar visualmente a nova aba;
+- testar o fluxo com uma planilha realmente autorizada, quando houver credenciais e permissões;
+- registrar separadamente falhas de ambiente, permissões externas e defeitos de código.
+
+Se houver erro:
+1. identificar a causa;
+2. corrigir o código;
+3. repetir os testes afetados;
+4. não ignorar erros TypeScript;
+5. não desativar testes para obter aprovação artificial.
+
+============================================================
+18. CRITÉRIOS DE ACEITAÇÃO
+============================================================
+
+A implementação será considerada concluída quando:
+- a aba Planilhas Vinculadas estiver integrada a Salários e Rendas;
+- as quatro planilhas estiverem cadastradas como sugestões configuráveis;
+- a pasta do Drive estiver cadastrada;
+- o usuário conseguir listar os arquivos aos quais tem acesso;
+- conseguir abrir uma planilha autorizada;
+- conseguir selecionar aba, intervalo, colunas e campos;
+- conseguir salvar e reutilizar o mapeamento;
+- conseguir importar os dados corretos;
+- o sistema identificar alterações sem duplicar registros;
+- as notificações mostrarem valores anteriores e novos;
+- o usuário puder aprovar ou rejeitar alterações;
+- o histórico registrar cada operação;
+- houver proteção contra perda de dados;
+- o comportamento mobile estiver validado;
+- lint, testes e build passarem.
+
+Não marcar como concluída uma integração externa apenas porque o link foi cadastrado. A leitura real depende de autorização válida.
+
+============================================================
+19. REGRAS DE EXECUÇÃO
+============================================================
+
+- Trabalhe diretamente no repositório existente.
+- Faça primeiro a auditoria e apresente o diagnóstico.
+- Implemente em etapas pequenas e verificáveis.
+- Reutilize serviços existentes.
+- Não remova funcionalidades de importação bancária, cartões, investimentos, transações ou backup.
+- Não altere salários já cadastrados sem aprovação.
+- Não use dados fictícios como dados reais.
+- Não importe todos os arquivos da pasta automaticamente.
+- Não modifique os arquivos originais do Drive.
+- Não afirme que uma planilha foi sincronizada sem leitura autorizada e bem-sucedida.
+- Se faltar permissão ou configuração externa, implemente tudo o que for possível e documente exatamente a pendência.
+- Preserve compatibilidade com os dados atuais e inclua migração quando necessária.
+
+ETAPAS DE IMPLEMENTAÇÃO
+1. Auditoria da arquitetura.
+2. Plano técnico e identificação de reutilização.
+3. Modelagem e persistência.
+4. Leitor de planilhas e pasta do Drive.
+5. Prévia, seleção e mapeamento.
+6. Integração com Salários e Rendas.
+7. Comparação e sincronização.
+8. Notificações, histórico e desfazer.
+9. Segurança, backup e responsividade.
+10. Testes, build e validação final.
+
+============================================================
+20. RELATÓRIO FINAL OBRIGATÓRIO
+============================================================
+
+Ao terminar, apresentar:
+1. diagnóstico inicial;
+2. arquivos criados;
+3. arquivos modificados;
+4. serviços existentes reutilizados;
+5. funcionalidades implementadas;
+6. situação individual das quatro planilhas;
+7. situação da pasta do Drive;
+8. permissões externas ainda necessárias;
+9. testes executados e resultados;
+10. resultado do lint/typecheck;
+11. resultado do build;
+12. problemas encontrados e corrigidos;
+13. pendências reais;
+14. instruções para testar no navegador e Android.
+
+OBJETIVO FINAL
+Transformar o Sávio Finanças em um sistema capaz de descobrir, visualizar, selecionar, importar e acompanhar planilhas do Google Drive, atualizando Salários e Rendas somente após comparar as alterações e obter a confirmação do usuário.
+
+Prioridades inegociáveis: integridade financeira, segurança, rastreabilidade, compatibilidade com o sistema atual e boa experiência mobile.

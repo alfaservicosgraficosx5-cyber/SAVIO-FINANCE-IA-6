@@ -1,9 +1,7 @@
 import {
   GoogleAuthProvider,
   User,
-  linkWithPopup,
   onAuthStateChanged,
-  reauthenticateWithPopup,
   signInWithPopup,
 } from 'firebase/auth';
 import { firebaseAuth } from './firebaseClient';
@@ -27,16 +25,45 @@ const GOOGLE_BASE_SCOPES = [
 // Gmail só é pedido quando o usuário abre a aba de extratos do Gmail (somente leitura).
 const GOOGLE_GMAIL_SCOPES = ['https://www.googleapis.com/auth/gmail.readonly'] as const;
 
+// Escopos opcionais somente-leitura para descoberta/leitura de pastas e planilhas compartilhadas no Drive
+// quando o usuário solicita além do Google Picker (drive.file).
+const GOOGLE_DRIVE_METADATA_SCOPE = 'https://www.googleapis.com/auth/drive.metadata.readonly';
+const GOOGLE_DRIVE_READONLY_SCOPE = 'https://www.googleapis.com/auth/drive.readonly';
+const GOOGLE_SHEETS_SCOPE = 'https://www.googleapis.com/auth/spreadsheets';
+
 export const GOOGLE_WORKSPACE_SCOPES = [
   ...GOOGLE_BASE_SCOPES,
   ...GOOGLE_GMAIL_SCOPES,
 ] as const;
 
-function createWorkspaceProvider(options: { includeGmail?: boolean } = {}): GoogleAuthProvider {
+export interface WorkspaceAuthOptions {
+  includeGmail?: boolean;
+  includeDriveMetadata?: boolean;
+  includeDriveReadonly?: boolean;
+  includeSpreadsheets?: boolean;
+  ownerUid?: string;
+}
+
+export function buildWorkspaceScopes(options: WorkspaceAuthOptions = {}): string[] {
+  const scopes: string[] = [...GOOGLE_BASE_SCOPES];
+  if (options.includeSpreadsheets || options.includeDriveReadonly) {
+    scopes.push(GOOGLE_SHEETS_SCOPE);
+  }
+  if (options.includeGmail) {
+    scopes.push(...GOOGLE_GMAIL_SCOPES);
+  }
+  if (options.includeDriveReadonly) {
+    scopes.push(GOOGLE_DRIVE_READONLY_SCOPE);
+  } else {
+    // Google Picker requires drive.file + drive.metadata.readonly together when full drive.readonly is not requested
+    scopes.push(GOOGLE_DRIVE_METADATA_SCOPE);
+  }
+  return Array.from(new Set(scopes));
+}
+
+function createWorkspaceProvider(options: WorkspaceAuthOptions = {}): GoogleAuthProvider {
   const p = new GoogleAuthProvider();
-  const scopes = options.includeGmail
-    ? [...GOOGLE_BASE_SCOPES, ...GOOGLE_GMAIL_SCOPES]
-    : [...GOOGLE_BASE_SCOPES];
+  const scopes = buildWorkspaceScopes(options);
   scopes.forEach((scope) => p.addScope(scope));
   p.setCustomParameters({
     prompt: 'consent select_account',
@@ -58,20 +85,43 @@ export interface WorkspaceSessionSnapshot {
   expiresAt: number | null;
   googleEmail?: string;
   firebaseUid?: string;
+  grantedScopes: string[];
+  hasDriveFile?: boolean;
+  hasDriveMetadata?: boolean;
+  hasDriveReadonly?: boolean;
+  hasSpreadsheets?: boolean;
   lastError?: string;
+}
+
+export function parseGrantedScopes(rawScope?: string): string[] {
+  if (!rawScope || typeof rawScope !== 'string') return [];
+  return Array.from(
+    new Set(
+      rawScope
+        .split(/[\s,]+/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+    )
+  );
 }
 
 // Token strictly in JS memory — zero persistence in localStorage, sessionStorage, or Firestore.
 let cachedAccessToken: string | null = null;
 let tokenGrantedAt: number | null = null;
 let tokenExpiresAt: number | null = null;
+let cachedGrantedScopes: string[] = [];
 let cachedHasGmail = false;
+let cachedHasDriveFile = false;
+let cachedHasDriveMetadata = false;
+let cachedHasDriveReadonly = false;
+let cachedHasSpreadsheets = false;
 let activeGoogleEmail: string | undefined;
 let activeFirebaseUid: string | undefined;
 let authStatusState: WorkspaceAuthStatus = 'DISCONNECTED';
 let lastAuthError: string | undefined;
 let isSigningIn = false;
 let pickerScriptPromise: Promise<void> | null = null;
+let gisScriptPromise: Promise<void> | null = null;
 
 // Tokens do Google duram ~60 min; renovamos antes de expirar (50 min).
 const TOKEN_TTL_MS = 50 * 60 * 1000;
@@ -99,8 +149,19 @@ export function getWorkspaceSessionSnapshot(): WorkspaceSessionSnapshot {
     expiresAt: tokenExpiresAt,
     googleEmail: activeGoogleEmail,
     firebaseUid: activeFirebaseUid || auth.currentUser?.uid,
+    grantedScopes: expired ? [] : [...cachedGrantedScopes],
+    hasDriveFile: cachedHasDriveFile && !expired,
+    hasDriveMetadata: cachedHasDriveMetadata && !expired,
+    hasDriveReadonly: cachedHasDriveReadonly && !expired,
+    hasSpreadsheets: cachedHasSpreadsheets && !expired,
     lastError: lastAuthError,
   };
+}
+
+export function hasGrantedWorkspaceScope(scope: string): boolean {
+  const snap = getWorkspaceSessionSnapshot();
+  if (!snap.hasToken) return false;
+  return snap.grantedScopes.includes(scope);
 }
 
 export function subscribeWorkspaceAuthChange(
@@ -114,15 +175,59 @@ export function subscribeWorkspaceAuthChange(
 
 export function setWorkspaceTokenInMemory(
   token: string,
-  meta?: { email?: string; uid?: string; expiresInMs?: number; hasGmail?: boolean }
+  meta?: {
+    email?: string;
+    uid?: string;
+    expiresInMs?: number;
+    grantedScopes?: string[];
+    hasGmail?: boolean;
+    hasDriveFile?: boolean;
+    hasDriveMetadata?: boolean;
+    hasDriveReadonly?: boolean;
+    hasSpreadsheets?: boolean;
+  }
 ): void {
+  // Segurança multiusuário: nunca reusar metadados de outro usuário Firebase
+  if (meta?.uid && activeFirebaseUid && meta.uid !== activeFirebaseUid) {
+    cachedAccessToken = null;
+    cachedGrantedScopes = [];
+    cachedHasGmail = false;
+    cachedHasDriveFile = false;
+    cachedHasDriveMetadata = false;
+    cachedHasDriveReadonly = false;
+    cachedHasSpreadsheets = false;
+    activeGoogleEmail = undefined;
+  }
+
   const now = Date.now();
   cachedAccessToken = token;
   tokenGrantedAt = now;
   tokenExpiresAt = now + (meta?.expiresInMs ?? TOKEN_TTL_MS);
-  if (meta?.hasGmail !== undefined) cachedHasGmail = meta.hasGmail;
-  if (meta?.email) activeGoogleEmail = meta.email;
+
+  if (Array.isArray(meta?.grantedScopes)) {
+    cachedGrantedScopes = [...meta.grantedScopes];
+    cachedHasGmail =
+      meta.grantedScopes.includes(GOOGLE_GMAIL_SCOPES[0]) || Boolean(meta?.hasGmail);
+    cachedHasDriveReadonly = meta.grantedScopes.includes(GOOGLE_DRIVE_READONLY_SCOPE);
+    cachedHasDriveMetadata =
+      cachedHasDriveReadonly || meta.grantedScopes.includes(GOOGLE_DRIVE_METADATA_SCOPE);
+    cachedHasDriveFile =
+      cachedHasDriveReadonly ||
+      meta.grantedScopes.includes('https://www.googleapis.com/auth/drive.file');
+    cachedHasSpreadsheets =
+      cachedHasDriveReadonly || meta.grantedScopes.includes(GOOGLE_SHEETS_SCOPE);
+  } else {
+    if (meta?.hasGmail !== undefined) cachedHasGmail = meta.hasGmail;
+    if (meta?.hasDriveFile !== undefined) cachedHasDriveFile = meta.hasDriveFile;
+    if (meta?.hasDriveMetadata !== undefined) cachedHasDriveMetadata = meta.hasDriveMetadata;
+    if (meta?.hasDriveReadonly !== undefined) cachedHasDriveReadonly = meta.hasDriveReadonly;
+    if (meta?.hasSpreadsheets !== undefined) cachedHasSpreadsheets = meta.hasSpreadsheets;
+  }
+
+  if (meta?.email !== undefined) activeGoogleEmail = meta.email || undefined;
   if (meta?.uid) activeFirebaseUid = meta.uid;
+  else if (!activeFirebaseUid && auth.currentUser?.uid) activeFirebaseUid = auth.currentUser.uid;
+
   authStatusState = 'CONNECTED';
   lastAuthError = undefined;
   notifyWorkspaceAuthListeners();
@@ -131,7 +236,12 @@ export function setWorkspaceTokenInMemory(
 export function markWorkspaceTokenExpired(reason?: string): void {
   cachedAccessToken = null;
   tokenExpiresAt = null;
+  cachedGrantedScopes = [];
   cachedHasGmail = false;
+  cachedHasDriveFile = false;
+  cachedHasDriveMetadata = false;
+  cachedHasDriveReadonly = false;
+  cachedHasSpreadsheets = false;
   authStatusState = 'EXPIRED';
   lastAuthError = reason || 'Sessão Google expirada. Conecte novamente.';
   notifyWorkspaceAuthListeners();
@@ -202,58 +312,240 @@ export const initGoogleAuth = (
   });
 };
 
-export const signInWithGoogleWorkspace = async (
-  options: { includeGmail?: boolean } = {}
+interface GisTokenResponse {
+  access_token?: string;
+  expires_in?: number | string;
+  error?: string;
+  error_description?: string;
+  scope?: string;
+}
+
+interface GisErrorPayload {
+  type?: string;
+  message?: string;
+}
+
+function loadGoogleIdentityScript(): Promise<void> {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return Promise.reject(new Error('Google Identity Services requer navegador interativo.'));
+  }
+
+  const w = window as unknown as {
+    google?: { accounts?: { oauth2?: { initTokenClient?: unknown } } };
+  };
+  if (w.google?.accounts?.oauth2?.initTokenClient) {
+    return Promise.resolve();
+  }
+  if (gisScriptPromise) return gisScriptPromise;
+
+  gisScriptPromise = new Promise<void>((resolve, reject) => {
+    const existing = document.querySelector<HTMLScriptElement>(
+      'script[src="https://accounts.google.com/gsi/client"]'
+    );
+    if (existing) {
+      if (w.google?.accounts?.oauth2?.initTokenClient) {
+        resolve();
+        return;
+      }
+      existing.addEventListener('load', () => resolve(), { once: true });
+      existing.addEventListener(
+        'error',
+        () => {
+          gisScriptPromise = null;
+          reject(new Error('Não foi possível carregar o Google Identity Services.'));
+        },
+        { once: true }
+      );
+      return;
+    }
+
+    const script = document.createElement('script');
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.async = true;
+    script.defer = true;
+    script.onload = () => resolve();
+    script.onerror = () => {
+      gisScriptPromise = null;
+      reject(new Error('Não foi possível carregar o Google Identity Services.'));
+    };
+    document.head.appendChild(script);
+  });
+
+  return gisScriptPromise;
+}
+
+async function fetchDriveAuthorizedEmail(token: string): Promise<string | undefined> {
+  try {
+    const res = await fetch(
+      'https://www.googleapis.com/drive/v3/about?fields=user(emailAddress,displayName)',
+      {
+        headers: { Authorization: `Bearer ${token}` },
+      }
+    );
+    if (!res.ok) return undefined;
+    const data = (await res.json()) as { user?: { emailAddress?: string } };
+    return data?.user?.emailAddress?.trim() || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+class GisExplicitOAuthError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'GisExplicitOAuthError';
+  }
+}
+
+function translateGisOAuthError(codeOrType: string, description?: string): string {
+  const norm = codeOrType.toLowerCase();
+  if (norm.includes('access_denied') || norm.includes('admin_policy') || norm.includes('org_internal')) {
+    return (
+      'Acesso bloqueado pelo Google OAuth (access_denied) para este e-mail. ' +
+      'Se outro e-mail não conseguiu conectar, verifique no Google Cloud Console se a "Tela de permissão OAuth" está publicada ("Em produção") ou se este e-mail foi adicionado em "Usuários de teste".'
+    );
+  }
+  if (norm.includes('popup_failed_to_open') || norm.includes('popup_blocked')) {
+    return 'O navegador bloqueou o pop-up do Google. Permita pop-ups para este site e tente novamente.';
+  }
+  if (norm.includes('popup_closed') || norm.includes('user_cancel')) {
+    return 'Autorização do Google cancelada pelo usuário.';
+  }
+  return description
+    ? `Não foi possível autorizar este e-mail no Google: ${description}`
+    : `Não foi possível autorizar este e-mail no Google (${codeOrType}).`;
+}
+
+async function requestWorkspaceTokenViaGis(
+  options: WorkspaceAuthOptions
 ): Promise<{
-  user: User;
   accessToken: string;
+  email?: string;
+  expiresInMs: number;
+  grantedScopes: string[];
+}> {
+  const clientId = (firebaseConfig as { oAuthClientId?: string }).oAuthClientId;
+  if (!clientId) {
+    throw new Error('OAuth clientId não configurado neste ambiente.');
+  }
+
+  await loadGoogleIdentityScript();
+  const w = window as unknown as {
+    google?: {
+      accounts?: {
+        oauth2?: {
+          initTokenClient?: (cfg: {
+            client_id: string;
+            scope: string;
+            prompt?: string;
+            include_granted_scopes?: boolean;
+            callback: (resp: GisTokenResponse) => void;
+            error_callback?: (err: GisErrorPayload) => void;
+          }) => { requestAccessToken: (override?: { prompt?: string }) => void };
+        };
+      };
+    };
+  };
+
+  const initTokenClient = w.google?.accounts?.oauth2?.initTokenClient;
+  if (!initTokenClient) {
+    throw new Error('Google Identity Token Client indisponível.');
+  }
+
+  const scopes = buildWorkspaceScopes(options);
+
+  const tokenResp = await new Promise<GisTokenResponse>((resolve, reject) => {
+    let settled = false;
+    const client = initTokenClient({
+      client_id: clientId,
+      scope: scopes.join(' '),
+      prompt: 'select_account consent',
+      include_granted_scopes: true,
+      callback: (resp) => {
+        if (settled) return;
+        settled = true;
+        if (resp.error || !resp.access_token) {
+          reject(
+            new GisExplicitOAuthError(
+              translateGisOAuthError(resp.error || 'access_denied', resp.error_description)
+            )
+          );
+          return;
+        }
+        resolve(resp);
+      },
+      error_callback: (err) => {
+        if (settled) return;
+        settled = true;
+        reject(
+          new GisExplicitOAuthError(
+            translateGisOAuthError(err?.type || 'popup_closed', err?.message)
+          )
+        );
+      },
+    });
+    client.requestAccessToken({ prompt: 'select_account consent' });
+  });
+
+  const accessToken = tokenResp.access_token!;
+  const expiresSec = Number(tokenResp.expires_in);
+  const expiresInMs =
+    Number.isFinite(expiresSec) && expiresSec > 120
+      ? (expiresSec - 120) * 1000
+      : TOKEN_TTL_MS;
+  const parsedScopes = parseGrantedScopes(tokenResp.scope);
+  const grantedScopes = parsedScopes.length > 0 ? parsedScopes : scopes;
+  const email = await fetchDriveAuthorizedEmail(accessToken);
+
+  return { accessToken, email, expiresInMs, grantedScopes };
+}
+
+export const signInWithGoogleWorkspace = async (
+  options: WorkspaceAuthOptions = {}
+): Promise<{
+  user: User | null;
+  accessToken: string;
+  googleEmail?: string;
+  grantedScopes: string[];
 }> => {
-  const provider = createWorkspaceProvider(options);
   isSigningIn = true;
   lastAuthError = undefined;
 
   try {
-    const currentUser = auth.currentUser;
-    let result;
+    // Prefer decoupled GIS Token Client when available in browser:
+    // allows ANY Google account to authorize Drive/Sheets without replacing or conflicting with Firebase user.
+    const canTryGis =
+      typeof window !== 'undefined' &&
+      typeof document !== 'undefined' &&
+      Boolean((firebaseConfig as { oAuthClientId?: string }).oAuthClientId) &&
+      !window.location.protocol.startsWith('capacitor');
 
-    if (currentUser) {
-      const hasGoogleProvider = currentUser.providerData.some(
-        (p) => p.providerId === 'google.com'
-      );
-      if (hasGoogleProvider) {
-        try {
-          result = await reauthenticateWithPopup(currentUser, provider);
-        } catch (reauthErr) {
-          const code =
-            typeof reauthErr === 'object' && reauthErr !== null && 'code' in reauthErr
-              ? String((reauthErr as { code?: unknown }).code || '')
-              : '';
-          if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-            throw reauthErr;
-          }
-          result = await signInWithPopup(auth, provider);
+    if (canTryGis) {
+      try {
+        const gisResult = await requestWorkspaceTokenViaGis(options);
+        const appUid = auth.currentUser?.uid || options.ownerUid;
+        setWorkspaceTokenInMemory(gisResult.accessToken, {
+          email: gisResult.email || '',
+          uid: appUid,
+          expiresInMs: gisResult.expiresInMs,
+          grantedScopes: gisResult.grantedScopes,
+        });
+        return {
+          user: auth.currentUser,
+          accessToken: gisResult.accessToken,
+          googleEmail: gisResult.email,
+          grantedScopes: gisResult.grantedScopes,
+        };
+      } catch (gisErr) {
+        if (gisErr instanceof GisExplicitOAuthError) {
+          throw gisErr;
         }
-      } else {
-        try {
-          result = await linkWithPopup(currentUser, provider);
-        } catch (linkErr) {
-          const code =
-            typeof linkErr === 'object' && linkErr !== null && 'code' in linkErr
-              ? String((linkErr as { code?: unknown }).code || '')
-              : '';
-          if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-            throw linkErr;
-          }
-          if (code === 'auth/provider-already-linked') {
-            result = await reauthenticateWithPopup(currentUser, provider);
-          } else {
-            result = await signInWithPopup(auth, provider);
-          }
-        }
+        // Script blocked/offline/environment issue -> fallback to Firebase popup below.
       }
-    } else {
-      result = await signInWithPopup(auth, provider);
     }
+
+    const provider = createWorkspaceProvider(options);
+    const result = await signInWithPopup(auth, provider);
 
     const credential = GoogleAuthProvider.credentialFromResult(result);
     if (!credential?.accessToken) {
@@ -263,12 +555,23 @@ export const signInWithGoogleWorkspace = async (
       throw new Error(lastAuthError);
     }
 
+    const requestedScopes = buildWorkspaceScopes(options);
     setWorkspaceTokenInMemory(credential.accessToken, {
       email: result.user.email || undefined,
       uid: result.user.uid,
+      grantedScopes: requestedScopes,
       hasGmail: Boolean(options.includeGmail),
+      hasDriveFile: true,
+      hasDriveMetadata: Boolean(options.includeDriveMetadata || options.includeDriveReadonly),
+      hasDriveReadonly: Boolean(options.includeDriveReadonly),
+      hasSpreadsheets: Boolean(options.includeSpreadsheets || options.includeDriveReadonly),
     });
-    return { user: result.user, accessToken: credential.accessToken };
+    return {
+      user: result.user,
+      accessToken: credential.accessToken,
+      googleEmail: result.user.email || undefined,
+      grantedScopes: requestedScopes,
+    };
   } catch (err) {
     const code =
       typeof err === 'object' && err !== null && 'code' in err
@@ -286,6 +589,9 @@ export const signInWithGoogleWorkspace = async (
     } else if (code === 'auth/unauthorized-domain') {
       friendly =
         'Este domínio ainda não está autorizado no Firebase Authentication / OAuth.';
+    } else if (code === 'auth/user-mismatch' || code === 'auth/credential-already-in-use') {
+      friendly =
+        'Este e-mail Google difere da conta principal do app no modo fallback. Tente novamente permitindo o script do Google Identity (accounts.google.com).';
     }
     authStatusState = 'AUTH_ERROR';
     lastAuthError = friendly;
@@ -296,16 +602,26 @@ export const signInWithGoogleWorkspace = async (
   }
 };
 
-/** Retorna o token em memória se ainda estiver válido (e com Gmail, se exigido). */
+/** Retorna o token em memória se ainda estiver válido, pertencer ao UID atual e atender aos escopos exigidos. */
 export const getWorkspaceAccessToken = (
-  options: { needGmail?: boolean } = {}
+  options: {
+    needGmail?: boolean;
+    needDriveReadonly?: boolean;
+    ownerUid?: string;
+  } = {}
 ): string | null => {
   if (!cachedAccessToken) return null;
   if (tokenExpiresAt && Date.now() >= tokenExpiresAt) {
     markWorkspaceTokenExpired('Sessão Google expirada. Reconecte para continuar.');
     return null;
   }
+  const currentAppUid = auth.currentUser?.uid;
+  const expectedUid = options.ownerUid || currentAppUid;
+  if (activeFirebaseUid && expectedUid && activeFirebaseUid !== expectedUid) {
+    return null;
+  }
   if (options.needGmail && !cachedHasGmail) return null;
+  if (options.needDriveReadonly && !cachedHasDriveReadonly) return null;
   return cachedAccessToken;
 };
 
@@ -313,8 +629,14 @@ export const clearWorkspaceToken = () => {
   cachedAccessToken = null;
   tokenGrantedAt = null;
   tokenExpiresAt = null;
+  cachedGrantedScopes = [];
   cachedHasGmail = false;
+  cachedHasDriveFile = false;
+  cachedHasDriveMetadata = false;
+  cachedHasDriveReadonly = false;
+  cachedHasSpreadsheets = false;
   activeGoogleEmail = undefined;
+  activeFirebaseUid = undefined;
   authStatusState = 'DISCONNECTED';
   lastAuthError = undefined;
   notifyWorkspaceAuthListeners();
@@ -325,23 +647,35 @@ export async function ensureOkResponse(
   fallbackMessage: string
 ): Promise<Response> {
   if (res.ok) return res;
-  if (res.status === 401) {
-    markWorkspaceTokenExpired('Sessão Google expirada ou token inválido (401). Conecte novamente.');
-    throw new Error('Sessão Google expirada ou token inválido (401). Conecte novamente.');
-  }
   const errData = await res.json().catch(() => ({}));
   const apiMsg = errData?.error?.message;
+
+  if (res.status === 400) {
+    throw new Error(
+      `Requisição inválida enviada ao Google (400): ${
+        apiMsg || 'verifique o ID da pasta/planilha, os parâmetros e o intervalo informado.'
+      }`
+    );
+  }
+  if (res.status === 401) {
+    markWorkspaceTokenExpired('Sessão Google expirada ou autenticação inválida (401). Conecte novamente.');
+    throw new Error(
+      'Sessão Google expirada ou autenticação inválida (401). Reconecte sua conta Google para continuar.'
+    );
+  }
   if (res.status === 403) {
     throw new Error(
-      `Permissão insuficiente no Google Workspace (403): ${
+      `Permissão insuficiente ou falta de escopo no Google (403): ${
         apiMsg ||
-        'Verifique se esta planilha foi selecionada pelo app/Google Picker ou se sua conta possui acesso de edição.'
+        'se o item pertence a outra conta ou não foi criado pelo app, selecione-o pelo Google Picker ou autorize o acesso de leitura.'
       }`
     );
   }
   if (res.status === 404) {
     throw new Error(
-      `Arquivo ou intervalo não encontrado no Google (404): ${apiMsg || 'verifique o ID e a aba selecionada.'}`
+      `Arquivo, pasta ou intervalo não encontrado (inexistente ou inacessível) no Google (404): ${
+        apiMsg || 'confirme se o item existe, não está na lixeira e pertence/foi compartilhado com o e-mail Google conectado.'
+      }`
     );
   }
   if (res.status === 429) {
@@ -408,22 +742,109 @@ function loadGooglePickerApi(): Promise<void> {
   return pickerScriptPromise;
 }
 
-export async function openGoogleDrivePicker(token: string): Promise<DrivePickedFile | null> {
+const PICKED_DRIVE_ID_RE = /^[A-Za-z0-9_-]{10,128}$/;
+
+export interface GooglePickerConfigCheck {
+  valid: boolean;
+  appId: string;
+  clientId: string;
+  apiKey: string;
+  projectId: string;
+  error?: string;
+}
+
+export function validateGooglePickerConfig(
+  cfg: {
+    messagingSenderId?: string;
+    oAuthClientId?: string;
+    apiKey?: string;
+    projectId?: string;
+  } = firebaseConfig as {
+    messagingSenderId?: string;
+    oAuthClientId?: string;
+    apiKey?: string;
+    projectId?: string;
+  },
+  overrideApiKey?: string
+): GooglePickerConfigCheck {
+  const appId = (cfg.messagingSenderId || '').trim();
+  const clientId = (cfg.oAuthClientId || '').trim();
+  // Nunca reutilizar firebaseConfig.apiKey como Developer Key do Google Picker:
+  // chaves Web do Firebase são restritas e causam "The API developer key is invalid." no Picker.
+  // O Picker v3 autenticado via OAuth (setOAuthToken + setAppId) não exige developerKey.
+  const apiKey = (overrideApiKey || '').trim();
+  const projectId = (cfg.projectId || '').trim();
+
+  if (!/^\d{6,20}$/.test(appId)) {
+    return {
+      valid: false,
+      appId,
+      clientId,
+      apiKey,
+      projectId,
+      error: 'App ID (Project Number) do Google Picker ausente ou inválido.',
+    };
+  }
+  if (!clientId || !clientId.startsWith(`${appId}-`)) {
+    return {
+      valid: false,
+      appId,
+      clientId,
+      apiKey,
+      projectId,
+      error:
+        'OAuth Client ID não corresponde ao mesmo número de projeto Google Cloud do App ID do Picker.',
+    };
+  }
+  if (apiKey && !/^AIza[0-9A-Za-z_-]{20,}$/.test(apiKey)) {
+    return {
+      valid: false,
+      appId,
+      clientId,
+      apiKey,
+      projectId,
+      error: 'VITE_GOOGLE_PICKER_API_KEY informada possui formato inválido.',
+    };
+  }
+  return { valid: true, appId, clientId, apiKey, projectId };
+}
+
+export interface OpenGoogleDrivePickerOptions {
+  mode?: 'SPREADSHEET' | 'FOLDER' | 'ANY';
+  title?: string;
+}
+
+export async function openGoogleDrivePicker(
+  token: string,
+  options: OpenGoogleDrivePickerOptions = {}
+): Promise<DrivePickedFile | null> {
+  const mode = options.mode || 'SPREADSHEET';
+  const pickerCfg = validateGooglePickerConfig(
+    firebaseConfig,
+    import.meta.env.VITE_GOOGLE_PICKER_API_KEY as string | undefined
+  );
+  if (!pickerCfg.valid) {
+    throw new Error(pickerCfg.error || 'Configuração do Google Picker inválida.');
+  }
+
   await loadGooglePickerApi();
 
   return new Promise<DrivePickedFile | null>((resolve, reject) => {
     const w = window as unknown as {
       google?: {
         picker?: {
-          ViewId: { DOCS: unknown };
+          ViewId: { DOCS: unknown; FOLDERS?: unknown };
           Action: { PICKED: string; CANCEL: string };
+          Feature?: { SUPPORT_DRIVES?: unknown; NAV_HIDDEN?: unknown };
           DocsView: new (viewId: unknown) => {
             setMimeTypes: (mimes: string) => unknown;
             setIncludeFolders: (flag: boolean) => unknown;
+            setSelectFolderEnabled?: (flag: boolean) => unknown;
           };
           PickerBuilder: new () => {
             setTitle: (title: string) => unknown;
             addView: (view: unknown) => unknown;
+            enableFeature?: (feature: unknown) => unknown;
             setOAuthToken: (oauthToken: string) => unknown;
             setAppId: (appId: string) => unknown;
             setDeveloperKey: (key: string) => unknown;
@@ -437,6 +858,7 @@ export async function openGoogleDrivePicker(token: string): Promise<DrivePickedF
                   mimeType: string;
                   sizeBytes?: number;
                   url?: string;
+                  parentId?: string;
                 }>;
               }) => void
             ) => unknown;
@@ -458,35 +880,69 @@ export async function openGoogleDrivePicker(token: string): Promise<DrivePickedF
       };
       const pickerOrigin =
         originCandidates.ancestorOrigins && originCandidates.ancestorOrigins.length > 0
-          ? originCandidates.ancestorOrigins[0]
+          ? originCandidates.ancestorOrigins[originCandidates.ancestorOrigins.length - 1]
           : window.location.origin;
 
-      const view = new pickerNs.DocsView(pickerNs.ViewId.DOCS);
-      view.setMimeTypes(DRIVE_SPREADSHEET_MIME_TYPES.join(','));
-      view.setIncludeFolders(true);
+      const view = new pickerNs.DocsView(
+        mode === 'FOLDER' && pickerNs.ViewId.FOLDERS ? pickerNs.ViewId.FOLDERS : pickerNs.ViewId.DOCS
+      );
+      if (mode === 'FOLDER') {
+        view.setMimeTypes('application/vnd.google-apps.folder');
+        view.setIncludeFolders(true);
+        view.setSelectFolderEnabled?.(true);
+      } else if (mode === 'ANY') {
+        view.setMimeTypes(
+          ['application/vnd.google-apps.folder', ...DRIVE_SPREADSHEET_MIME_TYPES].join(',')
+        );
+        view.setIncludeFolders(true);
+        view.setSelectFolderEnabled?.(true);
+      } else {
+        view.setMimeTypes(DRIVE_SPREADSHEET_MIME_TYPES.join(','));
+        view.setIncludeFolders(true);
+      }
 
       const builder = new pickerNs.PickerBuilder();
-      builder.setTitle('Selecionar planilha no Google Drive');
-      builder.addView(view);
-      builder.setOAuthToken(token);
-      // Sem o appId (número do projeto Google Cloud) o escopo drive.file NÃO libera o arquivo escolhido.
-      builder.setAppId(firebaseConfig.messagingSenderId);
-      builder.setDeveloperKey(
-        (import.meta.env.VITE_GOOGLE_PICKER_API_KEY as string | undefined) || firebaseConfig.apiKey
+      builder.setTitle(
+        options.title ||
+          (mode === 'FOLDER'
+            ? 'Selecionar pasta no Google Drive'
+            : mode === 'ANY'
+              ? 'Selecionar pasta ou planilha no Google Drive'
+              : 'Selecionar planilha no Google Drive')
       );
+      builder.addView(view);
+      if (pickerNs.Feature?.SUPPORT_DRIVES && builder.enableFeature) {
+        builder.enableFeature(pickerNs.Feature.SUPPORT_DRIVES);
+      }
+      builder.setOAuthToken(token);
+      // Sem o appId (número do projeto Google Cloud) o escopo drive.file NÃO libera o arquivo/pasta escolhido.
+      builder.setAppId(pickerCfg.appId);
+      // Só enviar setDeveloperKey se houver uma chave dedicada de Picker configurada explicitamente.
+      // Passar a chave Web do Firebase causa "The API developer key is invalid." dentro do iframe do Google Picker.
+      if (pickerCfg.apiKey && builder.setDeveloperKey) {
+        builder.setDeveloperKey(pickerCfg.apiKey);
+      }
       if (pickerOrigin && !pickerOrigin.startsWith('capacitor:')) {
         builder.setOrigin(pickerOrigin);
       }
       builder.setCallback((data) => {
         if (data.action === pickerNs.Action.PICKED && data.docs && data.docs.length > 0) {
           const docItem = data.docs[0];
+          const pickedId = (docItem.id || '').trim();
+          if (!PICKED_DRIVE_ID_RE.test(pickedId)) {
+            reject(
+              new Error('O item selecionado no Google Picker retornou um identificador inválido.')
+            );
+            return;
+          }
           resolve({
-            id: docItem.id,
+            id: pickedId,
             name: docItem.name,
             mimeType: docItem.mimeType,
             sizeBytes: docItem.sizeBytes,
             url: docItem.url,
             kind: classifyDriveMimeType(docItem.mimeType),
+            parents: docItem.parentId ? [docItem.parentId] : undefined,
           });
         } else if (data.action === pickerNs.Action.CANCEL) {
           resolve(null);
@@ -505,6 +961,13 @@ export async function openGoogleDrivePicker(token: string): Promise<DrivePickedF
   });
 }
 
+export async function openGoogleDriveFolderPicker(token: string): Promise<DrivePickedFile | null> {
+  return openGoogleDrivePicker(token, {
+    mode: 'FOLDER',
+    title: 'Selecionar pasta do Google Drive',
+  });
+}
+
 export function classifyDriveMimeType(
   mimeType: string
 ): DrivePickedFile['kind'] {
@@ -518,7 +981,8 @@ export function classifyDriveMimeType(
 export async function listDriveSpreadsheetFiles(
   token: string,
   searchTerm = '',
-  filterKind: 'ALL' | 'SHEETS' | 'EXCEL_CSV' = 'ALL'
+  filterKind: 'ALL' | 'SHEETS' | 'EXCEL_CSV' = 'ALL',
+  maxPages = 5
 ): Promise<DrivePickedFile[]> {
   const mimes =
     filterKind === 'SHEETS'
@@ -538,51 +1002,76 @@ export async function listDriveSpreadsheetFiles(
     ? `trashed=false and (${mimeClause}) and name contains '${safeSearch}'`
     : `trashed=false and (${mimeClause})`;
 
-  const params = new URLSearchParams({
-    q,
-    fields: 'files(id,name,mimeType,modifiedTime,size,webViewLink,parents)',
-    orderBy: 'modifiedTime desc',
-    pageSize: '30',
-  });
+  const collected: DrivePickedFile[] = [];
+  let pageToken: string | undefined;
+  let pages = 0;
 
-  const res = await fetch(`https://www.googleapis.com/drive/v3/files?${params.toString()}`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  await ensureOkResponse(res, 'Falha ao listar planilhas do Google Drive');
+  do {
+    pages += 1;
+    const params = new URLSearchParams({
+      q,
+      fields: 'nextPageToken,files(id,name,mimeType,modifiedTime,size,webViewLink,parents)',
+      orderBy: 'modifiedTime desc',
+      pageSize: '30',
+      corpora: 'allDrives',
+      includeItemsFromAllDrives: 'true',
+      supportsAllDrives: 'true',
+    });
+    if (pageToken) {
+      params.set('pageToken', pageToken);
+    }
 
-  const payload = (await res.json()) as {
-    files?: Array<{
-      id: string;
-      name: string;
-      mimeType: string;
-      modifiedTime?: string;
-      size?: string;
-      webViewLink?: string;
-      parents?: string[];
-    }>;
-  };
+    const res = await fetch(`https://www.googleapis.com/drive/v3/files?${params.toString()}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    await ensureOkResponse(res, 'Falha ao listar planilhas do Google Drive');
 
-  return (payload.files || []).map((f) => ({
-    id: f.id,
-    name: f.name,
-    mimeType: f.mimeType,
-    modifiedTime: f.modifiedTime,
-    sizeBytes: f.size ? Number(f.size) : undefined,
-    url: f.webViewLink,
-    kind: classifyDriveMimeType(f.mimeType),
-    parents: f.parents,
-  }));
+    const payload = (await res.json()) as {
+      nextPageToken?: string;
+      files?: Array<{
+        id: string;
+        name: string;
+        mimeType: string;
+        modifiedTime?: string;
+        size?: string;
+        webViewLink?: string;
+        parents?: string[];
+      }>;
+    };
+
+    for (const f of payload.files || []) {
+      collected.push({
+        id: f.id,
+        name: f.name,
+        mimeType: f.mimeType,
+        modifiedTime: f.modifiedTime,
+        sizeBytes: f.size ? Number(f.size) : undefined,
+        url: f.webViewLink,
+        kind: classifyDriveMimeType(f.mimeType),
+        parents: f.parents,
+      });
+    }
+    pageToken = payload.nextPageToken || undefined;
+  } while (pageToken && pages < maxPages);
+
+  return collected;
 }
 
 export async function getDriveFileMetadata(
   token: string,
-  fileId: string
+  fileId: string,
+  resolveShortcutDepth = 1
 ): Promise<DrivePickedFile> {
+  const cleanId = fileId.trim();
+  if (!PICKED_DRIVE_ID_RE.test(cleanId)) {
+    throw new Error('ID de arquivo do Google Drive inválido (400).');
+  }
   const params = new URLSearchParams({
-    fields: 'id,name,mimeType,modifiedTime,size,webViewLink,parents',
+    fields: 'id,name,mimeType,modifiedTime,size,webViewLink,parents,trashed,shortcutDetails',
+    supportsAllDrives: 'true',
   });
   const res = await fetch(
-    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?${params.toString()}`,
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(cleanId)}?${params.toString()}`,
     {
       headers: { Authorization: `Bearer ${token}` },
     }
@@ -596,7 +1085,19 @@ export async function getDriveFileMetadata(
     size?: string;
     webViewLink?: string;
     parents?: string[];
+    trashed?: boolean;
+    shortcutDetails?: { targetId?: string; targetMimeType?: string };
   };
+  if (f.trashed) {
+    throw new Error('Este arquivo está na Lixeira do Google Drive (404). Restaure-o no Drive para ler.');
+  }
+  if (
+    f.mimeType === 'application/vnd.google-apps.shortcut' &&
+    f.shortcutDetails?.targetId &&
+    resolveShortcutDepth > 0
+  ) {
+    return getDriveFileMetadata(token, f.shortcutDetails.targetId, resolveShortcutDepth - 1);
+  }
   return {
     id: f.id,
     name: f.name,
@@ -754,7 +1255,7 @@ export async function downloadDriveFileArrayBuffer(
   fileId: string
 ): Promise<ArrayBuffer> {
   const res = await fetch(
-    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`,
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`,
     {
       headers: { Authorization: `Bearer ${token}` },
     }

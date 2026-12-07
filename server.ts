@@ -8,6 +8,7 @@ import {
   AiTimeoutError,
   AuditCardInvoiceRequestSchema,
   ChatRequestSchema,
+  ExcelQueryRequestSchema,
   ExtractedBoletoSchema,
   ExtractedDocBatchSchema,
   ParseBoletoRequestSchema,
@@ -245,6 +246,46 @@ async function startServer() {
       const formatted = formatAiErrorResponse(error);
       console.error('AI Chat Error:', formatted.status);
       res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // Grounded Excel Workbook Natural Language Assistant
+  app.post('/api/ai/excel-query', async (req, res) => {
+    const parsedBody = ExcelQueryRequestSchema.safeParse(req.body);
+    if (!parsedBody.success) {
+      return res.status(400).json({ error: 'Pergunta ou contexto da planilha inválido.' });
+    }
+
+    const { question, deterministicAnswer, periodConsulted, sourceSheets, highlights, workbookContext } =
+      parsedBody.data;
+
+    if (!ai) {
+      return res.json({ reply: deterministicAnswer });
+    }
+
+    try {
+      const cleanQuestion = sanitizeTextInput(question, 600);
+      const systemInstruction =
+        'Você é o analista inteligente de planilhas Excel do SAVIO FINANCE IA. ' +
+        'Responda em português brasileiro de forma clara, objetiva e executiva usando EXCLUSIVAMENTE os dados reais extraídos abaixo. ' +
+        'Nunca invente números, datas, categorias ou valores que não constem no contexto. Cite as abas de origem e o período consultado.\n\n' +
+        `Apuração determinística verificada: ${sanitizeTextInput(deterministicAnswer, 2000)}\n` +
+        `Período consultado: ${sanitizeTextInput(periodConsulted, 160)}\n` +
+        `Abas consultadas: ${sourceSheets.join(', ')}\n` +
+        `Destaques: ${JSON.stringify(highlights)}\n` +
+        `Resumo estrutural: ${JSON.stringify(workbookContext ?? {})}`;
+
+      const response = await generateWithRetry(() =>
+        ai.models.generateContent({
+          model: GEMINI_MODEL,
+          contents: cleanQuestion,
+          config: { systemInstruction },
+        })
+      );
+
+      res.json({ reply: response.text?.trim() || deterministicAnswer });
+    } catch {
+      res.json({ reply: deterministicAnswer });
     }
   });
 

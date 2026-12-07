@@ -96,6 +96,7 @@ export interface SalarySource {
   active: boolean;
   startDate?: string; // YYYY-MM-DD
   endDate?: string;
+  externalSheetLinkId?: string;
   createdAt: string;
   updatedAt?: string;
 }
@@ -119,9 +120,12 @@ export interface SalaryRecord {
   status: SalaryRecordStatus;
   description?: string;
   notes?: string;
-  origin: 'excel' | 'manual';
+  origin: 'excel' | 'manual' | 'google_sheets';
   sourceRow?: number;
   linkedTransactionId?: string;
+  externalSheetLinkId?: string;
+  externalSourceKey?: string;
+  lastSyncOperationId?: string;
   createdAt: string;
   updatedAt: string;
 }
