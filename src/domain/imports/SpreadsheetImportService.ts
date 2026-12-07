@@ -468,9 +468,14 @@ export function mapSpreadsheetRowsForAccount(params: {
             ? 'Linha repetida na mesma planilha'
             : undefined;
 
-    const hasValidationError = amountCents <= 0 || !dateValid;
-    const validationError =
-      amountCents <= 0
+    const isSummaryRow =
+      /\b(total|subtotal|consolidado|saldo geral|soma|resumo)\b/i.test(description) ||
+      /resumo/i.test(row.join(' '));
+
+    const hasValidationError = amountCents <= 0 || !dateValid || isSummaryRow;
+    const validationError = isSummaryRow
+      ? 'Linha de resumo/totalizador ignorada na importação'
+      : amountCents <= 0
         ? 'Valor inválido ou zerado'
         : !dateValid
           ? 'Data não reconhecida'

@@ -1,0 +1,158 @@
+# IMPLEMENTAÇÃO DO MOTOR INTELIGENTE DE RECONHECIMENTO DE TRANSAÇÕES E PREVENÇÃO DE DUPLICIDADES
+## SÁVIO FINANÇAS IA 6
+
+### 1. OBJETIVO
+
+Desenvolver um mecanismo centralizado de identificação de transações financeiras para evitar duplicidades durante importações de arquivos Excel, CSV, Google Sheets e Google Drive.
+
+O sistema deverá reconhecer movimentações já existentes no banco de dados e distinguir transações novas, repetidas e potencialmente duplicadas.
+
+### 2. RECONHECIMENTO DE DATA E HORÁRIO
+
+Implementar reconhecimento dos seguintes campos:
+
+- Data da movimentação.
+- Horário da movimentação.
+- Data e horário completos.
+- Fuso horário.
+- Valor.
+- Tipo de movimentação.
+- Descrição.
+- Conta bancária.
+- Identificador externo da transação.
+
+Aceitar formatos de data e horário diferentes, normalizando os dados antes da comparação.
+
+Preservar o horário original da transação e evitar conversões incorretas de fuso horário.
+
+Quando a fonte não apresentar horário, registrar essa ausência. Nunca inventar horários.
+
+### 3. IDENTIFICADOR ÚNICO
+
+Criar um mecanismo de identificação por prioridade:
+
+1. ID original da transação fornecido pelo banco ou pela instituição financeira.
+2. Identificador único estável da fonte de origem.
+3. Impressão digital da transação, considerando conta, data, horário, valor, tipo e descrição normalizada.
+
+A impressão digital deverá ser calculada de forma determinística.
+
+O identificador deverá ser independente da posição da linha na planilha, para permitir reimportações sem gerar duplicidades.
+
+### 4. MOTOR DE COMPARAÇÃO
+
+Antes de importar qualquer movimentação, consultar o histórico existente.
+
+Classificar os registros em:
+
+- NOVA TRANSAÇÃO: não encontrada no histórico.
+- DUPLICIDADE CONFIRMADA: identificador original já importado.
+- POSSÍVEL DUPLICIDADE: características semelhantes, mas sem identificação conclusiva.
+- TRANSAÇÃO LEGÍTIMA SEMELHANTE: operação semelhante que deve ser preservada quando houver evidência de que é distinta.
+- DADOS INCOMPLETOS: informações insuficientes para identificação segura.
+
+Não excluir automaticamente transações apenas por coincidência de data, horário, valor e descrição.
+
+### 5. RECONHECIMENTO DE HORÁRIOS
+
+Implementar comparação de horários com precisão adequada à informação disponível.
+
+Considerar:
+- Horário com segundos.
+- Horário com minutos.
+- Horário sem horário.
+- Diferenças de fuso horário.
+- Datas com formatos diferentes.
+- Datas importadas como números seriais do Excel.
+
+Quando existir identificador original, ele deverá prevalecer sobre a comparação aproximada de horário.
+
+Quando não houver identificador original, utilizar a comparação combinada de informações e classificar incertezas para revisão.
+
+### 6. IMPORTAÇÕES INCREMENTAIS
+
+Implementar sincronização inteligente.
+
+Exemplo:
+
+Primeira importação: 500 movimentações.
+
+Segunda importação: arquivo atualizado com 550 movimentações.
+
+Resultado esperado:
+- Reconhecer as 500 movimentações anteriores.
+- Identificar 50 novas movimentações.
+- Importar somente as 50 novas.
+- Não duplicar os registros anteriores.
+- Apresentar relatório de conferência.
+
+Se o arquivo tiver registros modificados, sinalizar as alterações e permitir revisão, sem sobrescrever silenciosamente os dados financeiros.
+
+### 7. HISTÓRICO DE IMPORTAÇÕES
+
+Armazenar:
+
+- Nome do arquivo.
+- Identificador do arquivo.
+- Origem da importação.
+- Conta bancária.
+- Aba da planilha.
+- Data e hora da importação.
+- Usuário responsável.
+- Quantidade de registros analisados.
+- Quantidade de registros novos.
+- Quantidade de duplicidades confirmadas.
+- Quantidade de possíveis duplicidades.
+- Quantidade de registros ignorados.
+
+Permitir consultar importações anteriores e verificar a origem de cada movimentação.
+
+### 8. INTERFACE DE CONFERÊNCIA
+
+Criar uma tela de pré-visualização com indicadores:
+
+- Total analisado.
+- Novas movimentações.
+- Duplicidades confirmadas.
+- Possíveis duplicidades.
+- Dados incompletos.
+- Total que será importado.
+
+Permitir abrir os registros suspeitos, comparar os dados e decidir se devem ser importados.
+
+### 9. SEGURANÇA E INTEGRIDADE
+
+- Não excluir transações existentes automaticamente.
+- Não modificar saldos sem autorização.
+- Não alterar valores originais.
+- Não modificar datas originais.
+- Preservar os identificadores Firebase.
+- Garantir isolamento por usuário.
+- Utilizar operações idempotentes.
+- Evitar importações concorrentes duplicadas.
+- Implementar transações ou mecanismos de controle de concorrência no banco de dados.
+
+### 10. TESTES OBRIGATÓRIOS
+
+Testar:
+
+1. Reimportação do mesmo Excel.
+2. Importação de Excel atualizado.
+3. Importação de Google Sheets.
+4. Importação de arquivos CSV.
+5. Movimentações com horários idênticos.
+6. Movimentações com valores iguais.
+7. Movimentações com descrições semelhantes.
+8. Arquivos sem horário.
+9. Datas em formatos diferentes.
+10. Conversão de fuso horário.
+11. Transações com identificador bancário.
+12. Duas importações simultâneas.
+13. Transações legítimas repetidas.
+14. Reimportação após falha parcial.
+
+### 11. RESULTADO ESPERADO
+
+O Sávio Finanças IA 6 deverá possuir um motor centralizado de reconhecimento financeiro, capaz de analisar movimentações por data, horário, valor, descrição, conta e identificadores de origem.
+
+O objetivo é permitir que o usuário importe repetidamente planilhas e extr

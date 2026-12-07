@@ -553,6 +553,32 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
             )}
           </div>
+
+          {/* Critical Account Actions: Reset & Delete */}
+          <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setResetConfirmText('');
+                setResetSheetOpen(true);
+              }}
+              className="px-4 min-h-11 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 hover:bg-amber-100 text-amber-900 dark:text-amber-200 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer"
+            >
+              <RefreshCw className="w-4 h-4" /> Reiniciar dados financeiros (zerar)
+            </button>
+            {onDeleteAccount && (
+              <button
+                type="button"
+                onClick={() => {
+                  setDeleteAccountConfirmText('');
+                  setDeleteAccountSheetOpen(true);
+                }}
+                className="px-4 min-h-11 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 hover:bg-red-100 text-red-700 dark:text-red-300 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer"
+              >
+                <UserX className="w-4 h-4" /> Excluir conta definitivamente
+              </button>
+            )}
+          </div>
         </div>
       )}
 

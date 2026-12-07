@@ -1,0 +1,208 @@
+# AUDITORIA E IMPLEMENTAÇÃO CORRETIVA – SÁVIO FINANÇAS IA 6
+## GOOGLE WORKSPACE + GOOGLE DRIVE + GOOGLE SHEETS + IMPORTAÇÃO FINANCEIRA
+
+### OBJETIVO
+
+Realizar uma auditoria corretiva e aprimoramento da integração Google Workspace do Sávio Finanças IA 6, resolvendo solicitações repetidas de autorização, melhorando a leitura de Drives compartilhados e garantindo importação financeira precisa.
+
+### ETAPA 1 – CORRIGIR AUTENTICAÇÃO GOOGLE
+
+Auditar:
+- src/services/googleWorkspace.ts
+- src/components/GoogleWorkspacePanel.tsx
+- src/components/salary/SalaryDriveImport.tsx
+- src/components/sheets/CentralPlanilhasView.tsx
+
+Implementar:
+
+1. Centralizar a autenticação Google Workspace.
+2. Eliminar a solicitação desnecessária de consentimento a cada conexão.
+3. Evitar exigir nova seleção de conta quando a conta vinculada ainda estiver válida.
+4. Implementar fluxo OAuth 2.0 com autorização por código no backend e renovação segura dos tokens.
+5. Proteger tokens de renovação em armazenamento seguro no servidor.
+6. Associar a conexão ao UID do usuário Firebase e ao e-mail Google autorizado.
+7. Renovar o acesso antes de expirar, sem solicitar nova autorização sempre que possível.
+8. Implementar recuperação automática de sessão.
+9. Solicitar consentimento adicional somente para escopos ainda não autorizados.
+10. Não armazenar tokens de acesso permanentes no localStorage ou sessionStorage.
+
+Não remover a proteção atual contra troca de usuário.
+
+### ETAPA 2 – ACESSO A TODOS OS DRIVES AUTORIZADOS
+
+Implementar uma opção de autorização denominada:
+
+"Permitir leitura dos meus Drives e Drives compartilhados".
+
+Utilizar os escopos necessários, incluindo:
+- drive.readonly;
+- spreadsheets;
+- drive.metadata.readonly, quando necessário.
+
+Garantir:
+- Listagem de Meu Drive.
+- Listagem de Drives compartilhados acessíveis à conta.
+- Navegação em pastas e subpastas.
+- Identificação de planilhas Google.
+- Identificação de arquivos Excel e CSV.
+- Paginação completa.
+- Suporte a atalhos.
+- Identificação de arquivos sem permissão.
+
+Utilizar os parâmetros adequados da Drive API para Shared Drives.
+
+IMPORTANTE: a autorização deve permitir somente acesso aos arquivos que a conta Google conectada efetivamente pode acessar. Não alterar o compartilhamento original dos arquivos.
+
+### ETAPA 3 – CENTRALIZAR A CONEXÃO
+
+Criar um estado global de conexão Google Workspace.
+
+Todos os módulos deverão consultar a mesma conexão:
+- Central de Planilhas.
+- Salários e Rendas.
+- Extrações Financeiras.
+- Backup.
+- Google Sheets.
+- Gmail.
+- Google Calendar.
+
+Não solicitar login independente em cada módulo.
+
+Manter permissões específicas por funcionalidade, sem solicitar escopos desnecessários.
+
+### ETAPA 4 – TESTAR A PLANILHA INFORMADA
+
+Testar a abertura do seguinte documento:
+
+https://docs.google.com/spreadsheets/d/18kbYAOJ9Z707jZleVO3F9aM8osqynKw9RY3DqLffYLc/edit
+
+Procedimento:
+
+1. Verificar o ID da planilha.
+2. Consultar metadados.
+3. Verificar permissões da conta Google conectada.
+4. Identificar todas as abas.
+5. Localizar a aba Lançamentos.
+6. Ler os cabeçalhos.
+7. Carregar os registros.
+8. Identificar datas, descrições, valores, tipos e categorias.
+9. Identificar fórmulas e valores calculados.
+10. Apresentar uma prévia da importação.
+
+Não afirmar que a leitura foi concluída sem receber confirmação real da Google Sheets API.
+
+### ETAPA 5 – CORRIGIR IMPORTAÇÃO FINANCEIRA
+
+Auditar:
+
+src/domain/imports/SpreadsheetImportService.ts
+
+Corrigir a identificação de duplicidades.
+
+O sistema não deverá descartar automaticamente duas transações legítimas apenas porque possuem:
+- Mesma data.
+- Mesma descrição.
+- Mesmo valor.
+- Mesma direção.
+
+Implementar identificação estável por arquivo, lote e linha de origem, utilizando identificadores externos quando disponíveis.
+
+Criar identificação de possíveis duplicidades, permitindo revisão do usuário.
+
+Preservar a idempotência entre reimportações do mesmo arquivo.
+
+### ETAPA 6 – CONFERÊNCIA DOS VALORES
+
+Na importação, apresentar:
+
+- Quantidade total de lançamentos.
+- Total de entradas.
+- Total de saídas.
+- Resultado líquido.
+- Saldo inicial, quando disponível.
+- Saldo final, quando disponível.
+- Quantidade de possíveis duplicidades.
+- Quantidade de linhas inválidas.
+- Quantidade de registros que serão importados.
+
+Não importar linhas de resumo como se fossem transações.
+
+Preservar valores negativos como despesas e valores positivos como receitas, respeitando a coluna Tipo.
+
+Utilizar cálculos monetários em centavos para evitar erros de arredondamento.
+
+### ETAPA 7 – PRÉ-VISUALIZAÇÃO E CONFIRMAÇÃO
+
+Antes de salvar:
+
+- Mostrar uma amostra dos registros.
+- Mostrar o mapeamento das colunas.
+- Permitir escolher CPF ou CNPJ.
+- Permitir escolher a conta bancária de destino.
+- Permitir revisar duplicidades.
+- Permitir cancelar a operação.
+- Exigir confirmação explícita para efetivar a importação.
+
+Não alterar os dados originais da planilha durante uma operação de leitura.
+
+### ETAPA 8 – HISTÓRICO E SINCRONIZAÇÃO
+
+Registrar:
+- Arquivo de origem.
+- ID da planilha.
+- Aba importada.
+- Conta de destino.
+- Usuário responsável.
+- Data e hora.
+- Quantidade importada.
+- Quantidade ignorada.
+- Resultado da validação.
+
+Preservar o histórico de importações e os vínculos existentes.
+
+### ETAPA 9 – TESTES OBRIGATÓRIOS
+
+Testar:
+1. Conexão Google inicial.
+2. Reabertura do sistema.
+3. Renovação de sessão.
+4. Expiração de token.
+5. Troca de conta Google.
+6. Acesso a Drives compartilhados.
+7. Leitura de Google Sheets por URL.
+8. Leitura de Excel pelo Drive.
+9. Importação de 843 registros.
+10. Identificação de duplicidades legítimas.
+11. Conferência de entradas e saídas.
+12. Persistência Firebase.
+13. Reimportação sem duplicação.
+14. Funcionamento desktop e mobile.
+
+### ETAPA 10 – PRESERVAÇÃO E SEGURANÇA
+
+Antes de implementar:
+- Criar ponto de restauração.
+- Preservar dados existentes.
+- Preservar identificadores.
+- Preservar estruturas Firebase.
+- Preservar permissões.
+- Não excluir arquivos vinculados.
+- Não modificar saldos automaticamente.
+- Não criar lançamentos fictícios.
+
+### ENTREGA
+
+Apresentar relatório técnico com:
+- Problemas encontrados.
+- Causas identificadas.
+- Arquivos modificados.
+- Implementações concluídas.
+- Testes executados.
+- Resultados da leitura da planilha.
+- Valores conferidos.
+- Pendências.
+
+Não declarar a integração como concluída enquanto não houver teste real de autenticação, leitura da planilha e validação dos valores.
+
+RESULTADO FINAL:
+O usuário deverá conectar sua conta Google uma única vez para conceder as permissões necessárias, manter uma conexão renovável e utilizar os arquivos e Drives compartilhados aos quais possui acesso, sem solicitações repetitivas de autorização em cada módulo.
