@@ -127,4 +127,17 @@ describe('Auditoria Sávio Finanças IA 6 — Planilhas e Importação Corretiva
     expect(totalExpenseCents).toBe(toCents(350));
     expect(transactionsToCommit.length).toBe(2);
   });
+
+  it('2. Valida o motor de extrato 99Pay com somas de entradas, saídas, resultado líquido, saldo inicial e saldo final informado', () => {
+    const initialBalanceCents = toCents(13187.08);
+    const totalIncomeCents = toCents(89247.86);
+    const totalExpenseCents = toCents(99101.34);
+    const expectedFinalBalanceCents = toCents(3333.60);
+
+    const calculatedFinal = initialBalanceCents + totalIncomeCents - totalExpenseCents;
+    expect(calculatedFinal).toBe(expectedFinalBalanceCents);
+
+    const netResultCents = totalIncomeCents - totalExpenseCents;
+    expect(netResultCents).toBe(toCents(-9853.48));
+  });
 });

@@ -1,0 +1,80 @@
+# CORREÇÃO DIRECIONADA: CLASSIFICAÇÃO DE ENTRADAS E SAÍDAS
+## Sávio Finanças IA 6
+
+Realize uma auditoria e correção específica do mecanismo responsável por identificar e classificar as movimentações financeiras importadas de Excel, CSV e Google Sheets.
+
+**PROBLEMA IDENTIFICADO:** o sistema reconhece os lançamentos, porém classifica incorretamente algumas movimentações como entradas (INCOME) ou saídas (EXPENSE), comprometendo os totais financeiros e o saldo das contas.
+
+Não realizar uma reformulação geral do sistema. Identificar a causa no código existente e corrigir o mecanismo responsável pela classificação.
+
+## 1. Auditar a origem da classificação
+
+Localize todos os pontos do sistema que determinam se uma movimentação é entrada ou saída.
+
+Verifique especialmente:
+
+- Leitura das colunas Valor, Entrada e Saída.
+- Leitura das colunas Tipo, Natureza e Operação.
+- Interpretação de Crédito e Débito.
+- Reconhecimento de valores negativos e positivos.
+- Normalização de textos.
+- Conversão de valores monetários brasileiros.
+- Mapeamento para INCOME e EXPENSE.
+- Conversão dos dados importados para o modelo interno de transações.
+- Regras que podem sobrescrever uma classificação já identificada.
+
+Identifique se existem classificadores diferentes sendo utilizados pelos leitores XLSX, CSV, Google Sheets e pelo motor central de reconhecimento.
+
+**Não crie outro classificador independente.** Centralize a regra em um mecanismo compartilhado, mantendo compatibilidade com os leitores existentes.
+
+## 2. Implementar uma hierarquia de classificação
+
+A classificação deverá considerar as informações da seguinte maneira:
+
+PRIORIDADE 1: Colunas explícitas e estruturadas de crédito e débito fornecidas pela instituição.
+
+PRIORIDADE 2: Colunas separadas de Entrada e Saída.
+
+PRIORIDADE 3: Colunas Tipo, Natureza ou Operação, quando apresentarem valores reconhecidos.
+
+PRIORIDADE 4: Sinal do valor, quando não houver informação explícita suficiente.
+
+PRIORIDADE 5: Descrição da movimentação, apenas como evidência complementar.
+
+Quando duas informações confiáveis forem contraditórias, não escolher uma silenciosamente. Classificar a linha como REQUIRES_REVIEW e apresentar a divergência.
+
+## 3. Criar um dicionário de reconhecimento
+
+Reconhecer variações de nomenclatura, incluindo:
+
+ENTRADAS:
+- Entrada
+- Receita
+- Recebimento
+- Crédito
+- Credito
+- Depósito
+- Transferência recebida
+- Pix recebido
+- Estorno recebido
+- Rendimento recebido
+
+SAÍDAS:
+- Saída
+- Despesa
+- Pagamento
+- Débito
+- Debito
+- Compra
+- Transferência enviada
+- Pix enviado
+- Saque
+- Tarifa
+- Juros pagos
+- Fatura paga
+
+Não utilizar correspondência parcial indiscriminada. Por exemplo, não classificar qualquer descrição que contenha a palavra "crédito" como receita sem verificar o contexto.
+
+## 4. Criar regras de interpretação do valor
+
+Exemplos obrigatórios

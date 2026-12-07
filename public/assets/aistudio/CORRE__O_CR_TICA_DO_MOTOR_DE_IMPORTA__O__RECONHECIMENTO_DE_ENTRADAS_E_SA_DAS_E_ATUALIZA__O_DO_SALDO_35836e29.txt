@@ -1,0 +1,260 @@
+# CORREÇÃO CRÍTICA DO MOTOR DE IMPORTAÇÃO, RECONHECIMENTO DE ENTRADAS E SAÍDAS E ATUALIZAÇÃO DO SALDO
+## Projeto: Sávio Finanças IA 6
+
+Realize uma auditoria técnica e implemente as correções necessárias no sistema Sávio Finanças IA 6, com prioridade no reconhecimento de planilhas Excel, Google Sheets e arquivos financeiros, na classificação correta de entradas e saídas e na atualização matemática do saldo das contas.
+
+O problema identificado envolve a leitura de planilhas financeiras, a interpretação dos valores positivos e negativos e a integração das movimentações importadas com o saldo apresentado no aplicativo.
+
+**ATENÇÃO: NÃO FAÇA UMA REFORMULAÇÃO GERAL DO SISTEMA.** Corrija o fluxo existente, preservando a arquitetura, os dados, as funcionalidades, as contas, o Firebase, as rotinas de sincronização e os registros já existentes.
+
+## 1. Corrigir o reconhecimento das colunas
+
+O motor de importação deverá identificar automaticamente, mesmo quando os nomes das colunas forem diferentes:
+
+- Data;
+- Hora;
+- Descrição;
+- Histórico;
+- Detalhes;
+- Valor;
+- Entrada;
+- Saída;
+- Crédito;
+- Débito;
+- Tipo;
+- Natureza;
+- Saldo após a movimentação;
+- Saldo anterior;
+- Saldo inicial;
+- Saldo final;
+- Identificador da transação.
+
+O reconhecimento deverá considerar variações de nomes, acentuação, espaços, abreviações e diferentes formatos de planilha.
+
+Não assumir que a coluna de valor sempre estará na mesma posição.
+
+Não confundir a coluna de saldo acumulado com a coluna de valor da movimentação.
+
+## 2. Corrigir a classificação de entradas e saídas
+
+Implementar uma regra de classificação com a seguinte prioridade:
+
+1. Identificador explícito de crédito ou débito da instituição.
+2. Colunas separadas de Entrada e Saída.
+3. Coluna Tipo ou Natureza, interpretando valores como Entrada, Receita, Crédito, Saída, Despesa e Débito.
+4. Sinal do valor, quando não houver informação explícita suficiente.
+5. Análise da descrição como apoio, nunca como única evidência quando houver dados contraditórios.
+
+Regras obrigatórias:
+
+- Entrada deve ser armazenada como direção INCOME.
+- Saída deve ser armazenada como direção EXPENSE.
+- O valor monetário utilizado na transação deve ser positivo em valor absoluto.
+- A direção deve determinar se o valor será somado ou subtraído do saldo.
+- Se houver divergência entre o sinal do valor e a coluna Tipo, aplicar uma regra de precedência explícita e registrar a inconsistência para revisão.
+- Nunca transformar uma saída em entrada apenas porque o valor foi importado sem sinal negativo.
+- Nunca classificar automaticamente uma movimentação sem evidência suficiente.
+
+Exemplo:
+
+| Valor da planilha | Tipo | Classificação |
+| R$ 100,00 | Entrada | INCOME |
+| R$ 100,00 | Saída | EXPENSE |
+| -R$ 100,00 | Sem tipo | EXPENSE |
+| R$ 100,00 | Sem tipo | INCOME |
+
+Quando a coluna Tipo e o sinal forem contraditórios, o sistema deverá sinalizar a linha e solicitar conferência, em vez de alterar silenciosamente o sentido da movimentação.
+
+## 3. Reconhecer data e horário
+
+Implementar reconhecimento conjunto de data e horário.
+
+Exemplo:
+
+Data: 06/12/2026
+Hora: 12:22:06
+
+O sistema deverá preservar a data e o horário originais, respeitando o fuso horário e evitando conversões que alterem o dia da movimentação.
+
+O horário deverá participar da identificação de duplicidades quando estiver disponível.
+
+Quando a planilha não possuir horário, o sistema deverá continuar funcionando sem inventar horários.
+
+## 4. Corrigir a leitura de saldo anterior e saldo após
+
+O sistema deverá reconhecer:
+
+- Saldo anterior;
+- Saldo inicial;
+- Saldo após cada movimentação;
+- Saldo final;
+- Saldo disponível;
+- Saldo bloqueado, quando existente.
+
+Quando a planilha apresentar saldo acumulado após cada movimentação, o sistema deverá utilizar esses valores para conferir a sequência matemática.
+
+A fórmula de conferência será:
+
+Saldo final calculado = Saldo inicial + Entradas - Saídas.
+
+O saldo final calculado deverá ser comparado ao saldo final informado pela instituição.
+
+Se houver divergência, apresentar alerta com o valor da diferença. Não corrigir o saldo silenciosamente.
+
+O saldo inicial inferido a partir da primeira movimentação deverá ser identificado como inferido, e não como saldo inicial explicitamente informado pelo banco.
+
+## 5. Corrigir a integração com o saldo do aplicativo
+
+Auditar principalmente:
+
+- src/domain/accounts/BalanceCalculator.ts
+- src/domain/extractions/balanceReconciler.ts
+- src/domain/extractions/extractionOrchestrator.ts
+- src/domain/extractions/parsers/xlsxParser.ts
+- src/domain/extractions/parsers/tabularPrimitives.ts
+- src/domain/imports/SpreadsheetImportService.ts
+- src/domain/imports/TransactionRecognitionEngine.ts
+- src/components/sheets/CentralPlanilhasView.tsx
+- src/components/extractions/ConsolidationPanelTab.tsx
+
+O saldo exibido no aplicativo deverá ser calculado a partir do saldo inicial cadastrado para a conta e das movimentações confirmadas vinculadas àquela conta.
+
+Não utilizar o saldo final do extrato como se fosse uma nova entrada.
+
+Não somar o saldo acumulado de cada linha como se fossem movimentações.
+
+Não adicionar novamente valores que já estejam contabilizados.
+
+Não substituir o saldo inicial por saldo final sem uma operação de conciliação explícita, validada e auditável.
+
+Se o usuário confirmar que o saldo final informado pela instituição corresponde ao saldo atual da conta, permitir uma operação de conciliação que preserve o histórico e registre o ajuste de forma rastreável.
+
+## 6. Corrigir importação de planilhas com várias abas
+
+O sistema deverá identificar as abas disponíveis e apresentar ao usuário a possibilidade de selecionar a aba correta.
+
+Não importar automaticamente abas de resumo, painel ou relatórios como se fossem movimentações.
+
+Identificar abas que contenham lançamentos financeiros e diferenciá-las de abas de resumo.
+
+No arquivo de teste 99Pay, a aba principal é Lançamentos. As abas Painel, Resumo_Mensal e Resumo não devem ser importadas como novas movimentações.
+
+O sistema deverá permitir a seleção da aba e mostrar uma prévia antes da confirmação.
+
+## 7. Prevenir duplicidades
+
+A identificação de duplicidades deverá considerar:
+
+- Identificador externo;
+- Conta;
+- Data;
+- Horário, quando disponível;
+- Valor;
+- Direção;
+- Descrição normalizada.
+
+Priorizar o identificador externo da transação.
+
+Não excluir movimentações legítimas apenas porque possuem o mesmo valor e horário.
+
+Diferenciar duplicidade confirmada de possível duplicidade.
+
+Reimportar o mesmo arquivo não poderá duplicar os lançamentos já confirmados.
+
+A importação incremental deverá reconhecer somente as novas movimentações.
+
+## 8. Prévia obrigatória antes da importação
+
+Antes de confirmar, apresentar:
+
+- Quantidade de entradas;
+- Soma das entradas;
+- Quantidade de saídas;
+- Soma das saídas;
+- Resultado líquido;
+- Saldo inicial;
+- Saldo final calculado;
+- Saldo final informado;
+- Diferença entre os saldos;
+- Quantidade de duplicidades;
+- Quantidade de linhas não reconhecidas;
+- Quantidade de linhas que exigem revisão.
+
+Permitir visualizar e corrigir a classificação de cada lançamento antes da importação.
+
+## 9. Teste obrigatório com o extrato 99Pay
+
+Utilizar o arquivo fornecido:
+
+Extrato 99Pay – Janeiro a Dezembro 2026 (2).xlsx
+
+A aba Lançamentos contém 1.592 movimentações.
+
+Os resultados de referência para validação são:
+
+- Entradas: 617 lançamentos, total de R$ 89.247,86.
+- Saídas: 975 lançamentos, total de R$ 99.101,34.
+- Resultado líquido: -R$ 9.853,48.
+- Saldo inicial implícito: R$ 13.187,08.
+- Saldo final informado: R$ 3.333,60.
+
+A equação de conferência deverá resultar em:
+
+R$ 13.187,08 + R$ 89.247,86 - R$ 99.101,34 = R$ 3.333,60.
+
+Esses valores são referências de teste para esse arquivo, não valores fixos que devam ser gravados no sistema.
+
+O sistema deverá obter os resultados pela leitura real das linhas da planilha.
+
+Não inserir valores fixos, não criar lançamentos artificiais e não alterar o saldo para fazer o teste passar.
+
+## 10. Testes automatizados obrigatórios
+
+Criar ou atualizar testes para:
+
+- Entrada positiva com Tipo Entrada.
+- Saída positiva com Tipo Saída.
+- Saída negativa sem coluna Tipo.
+- Entrada negativa com indicação explícita de crédito.
+- Colunas separadas de Entrada e Saída.
+- Planilha com coluna de saldo acumulado.
+- Planilha com data e horário em colunas separadas.
+- Planilha com datas no padrão brasileiro.
+- Planilha com valores no padrão R$ 1.234,56.
+- Planilha com múltiplas abas.
+- Planilha com linhas de resumo e totalizadores.
+- Reimportação do mesmo arquivo.
+- Importação incremental.
+- Duplicidades confirmadas e possíveis duplicidades.
+- Movimentações legítimas com mesmo valor e horário.
+- Conferência entre saldo inicial, entradas, saídas e saldo final.
+- Atualização do saldo da conta após a confirmação da importação.
+
+## 11. Proteção dos dados existentes
+
+Antes de alterar qualquer registro:
+
+- Criar ponto de restauração.
+- Preservar os dados atuais do Firebase.
+- Preservar as contas e seus saldos iniciais.
+- Não apagar transações antigas.
+- Não reimportar automaticamente todo o histórico.
+- Não alterar registros que não pertençam à conta selecionada.
+- Registrar todas as operações de conciliação e correção.
+
+## 12. Entrega e validação
+
+Ao concluir, apresentar um relatório técnico contendo:
+
+1. Problemas encontrados.
+2. Arquivos modificados.
+3. Correções implementadas.
+4. Regras de classificação utilizadas.
+5. Testes executados e respectivos resultados.
+6. Resultado do teste com a planilha 99Pay.
+7. Confirmação de que o saldo do aplicativo é calculado corretamente.
+8. Divergências que ainda dependem de validação manual.
+
+Não afirmar que a correção foi concluída se os testes não tiverem sido executados.
+
+**RESULTADO ESPERADO:** o Sávio Finanças IA 6 deverá reconhecer corretamente entradas e saídas, preservar data e horário, impedir duplicidades, calcular o saldo com base nas movimentações confirmadas e apresentar uma conciliação confiável entre o saldo do aplicativo e o saldo informado pela instituição financeira.
